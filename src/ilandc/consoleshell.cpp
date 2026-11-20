@@ -27,6 +27,9 @@
 #include "modelcontroller.h"
 #include "scriptglobal.h"
 #include "version.h"
+#ifdef ILAND_CUDA
+#include "../gpu/iland_gpu.h"
+#endif
 
 QTextStream *ConsoleShell::mLogStream = nullptr;
 bool ConsoleShell::mFlushLog = false;
@@ -151,6 +154,9 @@ int ConsoleShell::runSimulation()
         GlobalSettings::instance()->setDebugOutput((int) GlobalSettings::instance()->settings().valueDouble("system.settings.debugOutput"));
 
         iland_model.create();
+#ifdef ILAND_CUDA
+        qWarning() << QString::fromStdString(ilandgpu::description());
+#endif
         if (iland_model.hasError()) {
             qWarning() << "!!!! ERROR !!!!";
             qWarning() << iland_model.lastError();
