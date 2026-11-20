@@ -147,6 +147,9 @@ int ConsoleShell::runSimulation()
         qWarning() << "*** creating model...";
         qWarning() << "**************************************************";
 
+        // apply the debug output flags (e.g. 512 = per-year performance table), as the GUI does
+        GlobalSettings::instance()->setDebugOutput((int) GlobalSettings::instance()->settings().valueDouble("system.settings.debugOutput"));
+
         iland_model.create();
         if (iland_model.hasError()) {
             qWarning() << "!!!! ERROR !!!!";
