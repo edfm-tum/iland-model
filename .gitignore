@@ -20,3 +20,4 @@ _site
 tests/**/output/
 tests/**/log/
 tests/**/temp/
+.pixi/
