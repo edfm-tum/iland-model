@@ -321,7 +321,8 @@ MapGridWrapper::~MapGridWrapper()
     if (mCreated)
         delete mMap;
     // remove potential links in UI to this grid
-    GlobalSettings::instance()->controller()->removeMapGrid(nullptr, mMap);
+    if (GlobalSettings::instance()->controller())
+        GlobalSettings::instance()->controller()->removeMapGrid(nullptr, mMap);
 
 }
 
@@ -1117,16 +1118,23 @@ void ScriptGlobal::test_tree_mortality(double thresh, int years, double p_death)
 
 void ScriptGlobal::throwError(const QString &errormessage)
 {
-    GlobalSettings::instance()->scriptEngine()->throwError(errormessage);
+    if (GlobalSettings::instance()->scriptEngine())
+        GlobalSettings::instance()->scriptEngine()->throwError(errormessage);
     // mLastErrorMessage += errormessage + "\n"; // not sure if it works to remove this?
     qWarning() << "Scripterror:" << errormessage;
 }
 
 void ScriptGlobal::loadScript(const QString &fileName)
 {
+    mLastErrorMessage.clear();
     QJSEngine *engine = GlobalSettings::instance()->scriptEngine();
     ExprExceptionAsScriptError no_expression;
 
+    if (!QFile::exists(fileName)) {
+        mLastErrorMessage = QString("Loading of Javascript file '%1' failed: file does not exist.").arg(fileName);
+        qCritical().noquote() << mLastErrorMessage;
+        return;
+    }
 
     QString program = Helper::loadTextFile(fileName);
     if (program.isEmpty()) {
@@ -1134,16 +1142,12 @@ void ScriptGlobal::loadScript(const QString &fileName)
         return;
     }
 
-    QJSValue result = engine->evaluate(program);
+    QJSValue result = engine->evaluate(program, fileName);
     qDebug() << "javascript file loaded" << fileName;
     if (result.isError()) {
-        int lineno = result.property("lineNumber").toInt();
-        QStringList code_lines = program.replace('\r', "").split('\n'); // remove CR, split by LF
-        QString code_part;
-        for (int i=std::max(0, lineno - 5); i<std::min(static_cast<qsizetype>( lineno+5 ), code_lines.count()); ++i)
-            code_part.append(QString("%1: %2 %3\n\n").arg(i).arg(code_lines[i]).arg(i==lineno?"  <---- [ERROR]":""));
-        qDebug() << "Javascript Error in file" << fileName << ":" << result.property("lineNumber").toInt() << ":" << result.toString() << ":\n" << code_part;
-
+        QString err = formattedErrorMessage(result, program);
+        mLastErrorMessage = err;
+        qCritical().noquote() << err;
     }
 
 }
@@ -1161,14 +1165,14 @@ QString ScriptGlobal::executeScript(QString cmd)
     if (result.isError()) {
         //int line = mEngine->uncaughtExceptionLineNumber();
         QString msg = QString( "Script Error occured: %1\n").arg( result.toString() );
-        qDebug() << msg;
+        qCritical() << msg.trimmed();
         mLastErrorMessage += msg + "\n";
 
         mLastErrorMessage += result.property("stack").toString();
 
 
         // throw only a exception during a simulation
-        if (GlobalSettings::instance()->controller()->isRunning())
+        if (GlobalSettings::instance()->controller() && GlobalSettings::instance()->controller()->isRunning())
             throw IException("A Javascript error occured: " + msg);
 
         return msg;
@@ -1195,9 +1199,12 @@ QString ScriptGlobal::executeJSFunction(QString function)
         if (result.isError()) {
             QString msg = QString( "Script Error occured: %1\n").arg( result.toString() );
             mLastErrorMessage += msg + "\n";
-            qDebug() << msg;
+            const QString stack = result.property("stack").toString();
+            if (!stack.isEmpty())
+                mLastErrorMessage += stack + "\n";
+            qCritical() << msg.trimmed();
             // throw only a exception during a simulation
-            if (GlobalSettings::instance()->controller()->isRunning())
+            if (GlobalSettings::instance()->controller() && GlobalSettings::instance()->controller()->isRunning())
                 throw IException("A Javascript error occured: " + msg);
 
             return msg;
@@ -1211,18 +1218,42 @@ QString ScriptGlobal::formattedErrorMessage(const QJSValue &error_value, const Q
 {
     if (error_value.isError()) {
         int lineno = error_value.property("lineNumber").toInt();
+        QString fileName = error_value.property("fileName").toString();
         QString code = sourcecode;
-        QStringList code_lines = code.replace('\r', "").split('\n'); // remove CR, split by LF
-        QString code_part;
-        if (code_lines.count() >= lineno) {
-            for (int i=std::max(0, lineno - 5); i<std::min(static_cast<qsizetype>(lineno+5), code_lines.count()); ++i)
-                code_part.append(QString("%1: %2 %3\n").arg(i).arg(code_lines[i]).arg(i==lineno?"  <---- [ERROR]":""));
+        if (code.isEmpty() && !fileName.isEmpty() && QFile::exists(fileName)) {
+            code = Helper::loadTextFile(fileName);
         }
-        QString error_string = QString("Javascript Error in file '%1:%2':%3\n%4")
-                .arg(error_value.property("fileName").toString())
-                .arg(error_value.property("lineNumber").toInt())
-                .arg(error_value.toString())
-                .arg(code_part);
+
+        QString code_part;
+        if (!code.isEmpty() && lineno > 0) {
+            QStringList code_lines = code.replace('\r', "").split('\n'); // remove CR, split by LF
+            int target_idx = lineno - 1; // 1-based lineNumber to 0-based index
+            if (target_idx < code_lines.count()) {
+                int start_idx = std::max(0, target_idx - 4);
+                int end_idx = std::min(static_cast<int>(code_lines.count()), target_idx + 5);
+                int max_line_num = end_idx;
+                int width = QString::number(max_line_num).length();
+                if (width < 3) width = 3;
+
+                for (int i = start_idx; i < end_idx; ++i) {
+                    bool is_err = (i == target_idx);
+                    QString marker = is_err ? "> " : "  ";
+                    QString line_num_str = QString("%1").arg(i + 1, width);
+                    code_part.append(QString("%1%2 | %3\n").arg(marker, line_num_str, code_lines[i]));
+                }
+            }
+        }
+
+        QString loc;
+        if (!fileName.isEmpty())
+            loc = QString("in file '%1:%2'").arg(fileName).arg(lineno);
+        else if (lineno > 0)
+            loc = QString("at line %1").arg(lineno);
+
+        QString error_string = QString("Javascript Error %1: %2").arg(loc, error_value.toString()).trimmed();
+        if (!code_part.isEmpty())
+            error_string += "\n" + code_part;
+
         return error_string;
     }
     return QString();
@@ -1385,7 +1416,10 @@ void ScriptGlobal::setupGlobalScripting()
                     "console.log(JSON.stringify(x, replacer, 4)); " \
         "}";
 
+    const QString prev_error = mLastErrorMessage;
     ScriptGlobal::executeScript(code);
+    if (!prev_error.isEmpty() && mLastErrorMessage.isEmpty())
+        mLastErrorMessage = prev_error;
     // add a (fake) console.log / console.print
 /*/    engine->evaluate("var console = { log: function(x) {Globals.print(x); }, " \
 //                     "                print: function(x) { for(var propertyName in x)  " \
@@ -1430,7 +1464,7 @@ ScriptObjectFactory::ScriptObjectFactory(QObject *parent):
 
 QJSValue ScriptObjectFactory::newCSVFile(QString filename)
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     CSVFile *csv_file = new CSVFile;
     if (!filename.isEmpty()) {
         qDebug() << "CSVFile: loading file" << filename;
@@ -1444,7 +1478,7 @@ QJSValue ScriptObjectFactory::newCSVFile(QString filename)
 
 QJSValue ScriptObjectFactory::newClimateConverter()
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     ClimateConverter *cc = new ClimateConverter(nullptr);
     QJSValue obj = GlobalSettings::instance()->scriptEngine()->newQObject(cc);
     mObjCreated++;
@@ -1455,7 +1489,7 @@ QJSValue ScriptObjectFactory::newClimateConverter()
 
 QJSValue ScriptObjectFactory::newMap()
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     MapGridWrapper *map = new MapGridWrapper(nullptr);
     QJSValue obj = GlobalSettings::instance()->scriptEngine()->newQObject(map);
     mObjCreated++;
@@ -1465,7 +1499,7 @@ QJSValue ScriptObjectFactory::newMap()
 
 QJSValue ScriptObjectFactory::newDBHDistribution()
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     DBHDistribution *dbh = new DBHDistribution();
     QJSValue obj = GlobalSettings::instance()->scriptEngine()->newQObject(dbh);
     mObjCreated++;
@@ -1474,14 +1508,14 @@ QJSValue ScriptObjectFactory::newDBHDistribution()
 
 QJSValue ScriptObjectFactory::newGrid()
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     QJSValue result = ScriptGrid::createGrid(nullptr); // create with an empty grid
     return result;
 }
 
 QJSValue ScriptObjectFactory::newSpatialAnalysis()
 {
-    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/Factory.html";
+    qInfo() << "object creation in Javascript is deprecated. See https://iland-model.org/apidoc/classes/iland/factory.html";
     SpatialAnalysis *spati = new SpatialAnalysis;
     QJSValue v = GlobalSettings::instance()->scriptEngine()->newQObject(spati);
     mObjCreated++;

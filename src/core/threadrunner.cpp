@@ -34,8 +34,9 @@ ThreadRunner::RunState ThreadRunner::mState = Inactive;
 
 ThreadRunner::ThreadRunner()
 {
-    mMultithreaded = true;
-    mState = Inactive;
+    // Do not reset static mMultithreaded here: it is initialized to true at file scope
+    // and configured by Model::setup() via setMultithreading(). Temporary ThreadRunner
+    // instances (e.g. in SpeciesSet::seedDistribution) must preserve that setting.
 }
 
 void ThreadRunner::print()

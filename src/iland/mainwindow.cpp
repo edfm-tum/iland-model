@@ -35,6 +35,7 @@
 #include "settingmetadata.h"
 #include "ui/linkxmlqt.h"
 #include "ui/dialogfunctionplotter.h"
+#include "ui/resultvisualizer.h"
 
 #include "model.h"
 #include "resourceunit.h"
@@ -92,8 +93,10 @@ double nrandom(const float& p1, const float& p2)
 
 static bool showDebugMessages=true;
 static QStringList bufferedMessages;
+static QStringList bufferedErrors;
 static bool doBufferMessages = false;
 static bool doLogToWindow = false;
+static bool in_message_handler = false;
 void logToWindow(bool mode)
 {
     doLogToWindow = mode;
@@ -113,6 +116,10 @@ void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QS
 
     Q_UNUSED(context);
     QMutexLocker m(&qdebug_mutex);
+    if (in_message_handler)
+        return;
+    in_message_handler = true;
+
     //QByteArray localMsg = msg.toLocal8Bit();
     switch (type) {
     case QtDebugMsg:
@@ -124,29 +131,41 @@ void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QS
         }
 
         break;
-    case QtWarningMsg:
     case QtInfoMsg: {
         QByteArray localMsg = msg.toLocal8Bit();
         fprintf(stderr, "Info: %s\n", localMsg.constData());
         bufferedMessages.append(msg);
         break; }
+    case QtWarningMsg: {
+        QByteArray localMsg = msg.toLocal8Bit();
+        fprintf(stderr, "Warning: %s\n", localMsg.constData());
+        QString formatted = QString("%1 [WARNING]: %2").arg(QTime::currentTime().toString("hh:mm:ss:zzz"), msg);
+        bufferedMessages.append(formatted);
+        bufferedErrors.append(formatted);
+        break; }
     case QtCriticalMsg: {
         QByteArray localMsg = msg.toLocal8Bit();
         fprintf(stderr, "Critical: %s\n", localMsg.constData());
-        bufferedMessages.append(msg);
+        QString formatted = QString("%1 [ERROR]: %2").arg(QTime::currentTime().toString("hh:mm:ss:zzz"), msg);
+        bufferedMessages.append(formatted);
+        bufferedErrors.append(formatted);
         break; }
     case QtFatalMsg: {
         QByteArray localMsg = msg.toLocal8Bit();
         fprintf(stderr, "Fatal: %s\n", localMsg.constData());
-        bufferedMessages.append(msg);
+        QString formatted = QString("%1 [FATAL]: %2").arg(QTime::currentTime().toString("hh:mm:ss:zzz"), msg);
+        bufferedMessages.append(formatted);
+        bufferedErrors.append(formatted);
 
         QString file_name = GlobalSettings::instance()->path("fatallog.txt","log");
         Helper::msg(QString("Fatal message encountered:\n%1\nFatal-Log-File: %2").arg(msg, file_name));
         dumpMessages();
         Helper::saveToTextFile(file_name, MainWindow::logSpace()->toPlainText() + bufferedMessages.join("\n"));
+        break;
     }
     }
-    if (!doBufferMessages || bufferedMessages.count()>5000)
+    in_message_handler = false;
+    if (!doBufferMessages || !bufferedErrors.isEmpty() || bufferedMessages.count()>5000)
         dumpMessages();
 }
 
@@ -164,19 +183,32 @@ void dumpMessages()
             *MainWindow::logStream() << s << Qt::endl;
         MainWindow::logStream()->flush();
 
-    } else if (MainWindow::logSpace()) {
-        foreach(const QString &s, bufferedMessages)
-            MainWindow::logSpace()->appendPlainText(s);
+        if (MainWindow::logSpace() && !bufferedErrors.isEmpty()) {
+            foreach(const QString &s, bufferedErrors)
+                MainWindow::logSpace()->appendPlainText(s);
 
-        // it does *not* work to just MainWindow::logSpace()->textCursor().movePosition()!
-        // you have to "setTextCursor()".
-        QTextCursor cursor = MainWindow::logSpace()->textCursor();
-        cursor.movePosition(QTextCursor::End);
-        MainWindow::logSpace()->setTextCursor(cursor);
-        MainWindow::logSpace()->ensureCursorVisible();
+            QTextCursor cursor = MainWindow::logSpace()->textCursor();
+            cursor.movePosition(QTextCursor::End);
+            MainWindow::logSpace()->setTextCursor(cursor);
+            MainWindow::logSpace()->ensureCursorVisible();
+        }
+
+    } else {
+        if (MainWindow::logSpace()) {
+            foreach(const QString &s, bufferedMessages)
+                MainWindow::logSpace()->appendPlainText(s);
+
+            // it does *not* work to just MainWindow::logSpace()->textCursor().movePosition()!
+            // you have to "setTextCursor()".
+            QTextCursor cursor = MainWindow::logSpace()->textCursor();
+            cursor.movePosition(QTextCursor::End);
+            MainWindow::logSpace()->setTextCursor(cursor);
+            MainWindow::logSpace()->ensureCursorVisible();
+        }
     }
 
     bufferedMessages.clear();
+    bufferedErrors.clear();
     if (MainWindow::logSpace() || MainWindow::logStream()) {
         qInstallMessageHandler(myMessageOutput);
     }
@@ -259,10 +291,26 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->scriptCode, SIGNAL(executeJS(QString)),
             this, SLOT(executeJS(QString)) );
 
+    // Output visualization widget & linked left/right docks
+    mResultVisualizer = new ResultVisualizerWidget(this);
+    ui->vizTabLayout->addWidget(mResultVisualizer);
+
+    mDockOutputLegend = new QDockWidget(QStringLiteral("Output legend"), this);
+    mDockOutputLegend->setObjectName(QStringLiteral("dockOutputLegend"));
+    mDockOutputLegend->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    mDockOutputLegend->setWidget(mResultVisualizer->legendPanel());
+
+    mDockOutputOptions = new QDockWidget(QStringLiteral("Output options"), this);
+    mDockOutputOptions->setObjectName(QStringLiteral("dockOutputOptions"));
+    mDockOutputOptions->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    mDockOutputOptions->setWidget(mResultVisualizer->optionsPanel());
+
     // dock windows
     ui->menuView->addAction( ui->dockLegend->toggleViewAction() );
+    ui->menuView->addAction( mDockOutputLegend->toggleViewAction() );
     ui->menuView->addAction( ui->dockLogviewer->toggleViewAction() );
     ui->menuView->addAction( ui->dockVisualization->toggleViewAction() );
+    ui->menuView->addAction( mDockOutputOptions->toggleViewAction() );
     ui->menuView->addAction( ui->dockModelDrill->toggleViewAction() );
     ui->menuView->addAction( ui->dockJavascriptEditor->toggleViewAction() );
     ui->menuView->addAction( ui->dockJavascriptWorkspace->toggleViewAction() );
@@ -270,17 +318,21 @@ MainWindow::MainWindow(QWidget *parent)
 
     ui->dockLogviewer->installEventFilter(this); // for dynamic resize
     // position of dock widgets
+    addDockWidget(Qt::DockWidgetArea::LeftDockWidgetArea, mDockOutputLegend);
     addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, ui->dockJavascriptWorkspace);
+    addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, mDockOutputOptions);
     addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, ui->dockTreeExpression);
     ui->dockTreeExpression->setVisible(false);
     // put some of the docks into tabs
     tabifyDockWidget(ui->dockJavascriptEditor, ui->dockLegend);
+    tabifyDockWidget(ui->dockLegend, mDockOutputLegend);
     tabifyDockWidget(ui->dockJavascriptWorkspace, ui->dockVisualization);
+    tabifyDockWidget(ui->dockVisualization, mDockOutputOptions);
 
 
     resizeDocks({ui->dockLogviewer}, {100}, Qt::Vertical);
 
-    resize(QSize(1000, 750));
+    resize(QSize(1000, 680));
 
 
     setUIshortcuts(QVariantMap());
@@ -333,6 +385,17 @@ MainWindow::MainWindow(QWidget *parent)
         QByteArray state = Helper::loadFile(fileName);
         restoreState(state);
     }
+    {
+        QSettings dockSettings;
+        if (!dockSettings.value(QStringLiteral("MainWindow/outputVizDocksV1"), false).toBool()) {
+            addDockWidget(Qt::LeftDockWidgetArea, mDockOutputLegend);
+            tabifyDockWidget(ui->dockLegend, mDockOutputLegend);
+            addDockWidget(Qt::RightDockWidgetArea, mDockOutputOptions);
+            tabifyDockWidget(ui->dockVisualization, mDockOutputOptions);
+            dockSettings.setValue(QStringLiteral("MainWindow/outputVizDocksV1"), true);
+        }
+    }
+    syncDocksForMainTab(ui->mainTabWidget->currentIndex());
     checkModelState();
     ui->statusBar->addPermanentWidget(ui->modelRunProgress);
     ui->modelRunProgress->setValue(0);
@@ -412,10 +475,70 @@ MainWindow::MainWindow(QWidget *parent)
     QString mainDir = ":";
     mSettingMetaData.loadFromFile(mainDir + "/project_file_metadata.txt", mMetaKeys, mMetaValues);
 
-    connect(ui->initFileName, &QLineEdit::textChanged, this, [=]() {mLinkxqt->setXmlPath(ui->initFileName->text());});
+    if (mResultVisualizer)
+        mResultVisualizer->setProjectXmlPath(ui->initFileName->text());
 
     connect(&mStatusTimer, &QTimer::timeout, this, &MainWindow::updateLabel);
     mWaitCursorSet = false;
+
+    connect(ui->mainTabWidget, &QTabWidget::currentChanged, this, [this](int index) {
+        syncDocksForMainTab(index);
+    });
+
+    connect(ui->initFileName, &QLineEdit::textChanged, this, [=]() {
+        mLinkxqt->setXmlPath(ui->initFileName->text());
+        if (mResultVisualizer)
+            mResultVisualizer->setProjectXmlPath(ui->initFileName->text());
+    });
+
+}
+
+void MainWindow::syncDocksForMainTab(int tabIndex)
+{
+    if (tabIndex == 1) {
+        if (mActiveDockTabMode == 0) {
+            mSavedLandscapeLegendVisible = ui->dockLegend->isVisible();
+            mSavedLandscapeVisVisible = ui->dockVisualization->isVisible();
+            mSavedDrillVisible = ui->dockModelDrill->isVisible();
+            mSavedTreeExprVisible = ui->dockTreeExpression->isVisible();
+        }
+        mActiveDockTabMode = 1;
+        ui->dockLegend->hide();
+        ui->dockVisualization->hide();
+        ui->dockModelDrill->hide();
+        ui->dockTreeExpression->hide();
+        if (mDockOutputLegend) {
+            mDockOutputLegend->show();
+            mDockOutputLegend->raise();
+        }
+        if (mDockOutputOptions) {
+            mDockOutputOptions->show();
+            mDockOutputOptions->raise();
+        }
+        if (mResultVisualizer)
+            mResultVisualizer->onTabActivated();
+    } else {
+        if (mDockOutputLegend)
+            mDockOutputLegend->hide();
+        if (mDockOutputOptions)
+            mDockOutputOptions->hide();
+        if (mActiveDockTabMode == 1) {
+            ui->dockLegend->setVisible(mSavedLandscapeLegendVisible);
+            if (mSavedLandscapeLegendVisible)
+                ui->dockLegend->raise();
+            ui->dockVisualization->setVisible(mSavedLandscapeVisVisible);
+            if (mSavedLandscapeVisVisible)
+                ui->dockVisualization->raise();
+            ui->dockModelDrill->setVisible(mSavedDrillVisible);
+            ui->dockTreeExpression->setVisible(mSavedTreeExprVisible);
+        } else {
+            ui->dockLegend->raise();
+            ui->dockVisualization->raise();
+        }
+        mActiveDockTabMode = 0;
+        mDoRepaint = true;
+        ui->PaintWidget->update();
+    }
 }
 
 MainWindow::~MainWindow()
@@ -1515,6 +1638,7 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
         tree_value.setCatchExceptions(); // silent catching...
 
         QString filter_expr = ui->expressionFilter->text();
+        bool do_filter = ui->cbDrawFiltered->isChecked();
         if (filter_expr.isEmpty())
             filter_expr = "1"; // a constant, always true
 
@@ -1529,25 +1653,42 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
             max_val = mRulerColors->maxValue(); min_val = mRulerColors->minValue();
         }
         if (auto_scale_color) {
+            min_val = 9999999999999;
+            max_val = -999999999999999;
             // find min / max
             for (const auto &ru : model->ruList()) {
                 for (const auto &dt : ru->snag()->deadTrees()) {
-                    tw.setDeadTree(&dt);
+                    if (!dt.species())
+                        continue;
+                    tw.setDeadTree(&dt, ru);
                     double v = tree_value.execute();
                     min_val = std::min(min_val, v);
                     max_val = std::max(max_val, v);
                 }
             }
-            if (min_val == max_val)
+            if (min_val > max_val) {
+                min_val = 0.;
+                max_val = 1.;
+            } else if (min_val == max_val) {
                 max_val = min_val + 1;
+            }
         }
         for (const auto &ru : model->ruList()) {
             if (!vp.isVisible(ru->boundingBox()))
                 continue;
             for (const auto &dt : ru->snag()->deadTrees()) {
+                if (!dt.species())
+                    continue;
                 if (!species.isEmpty())
                     if (dt.species()->id() != species)
                         continue;
+
+                // filter (user defined)
+                if (do_filter) {
+                    tw.setDeadTree(&dt, ru);
+                    if (tree_filter.execute() == 0.)
+                        continue;
+                }
 
                 QPointF pos(dt.x(), dt.y());
                 QPoint p = vp.toScreen(pos);
@@ -1556,7 +1697,7 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
                     fill_color = dt.species()->displayColor();
                 } else {
                     // calculate expression
-                    tw.setDeadTree(&dt);
+                    tw.setDeadTree(&dt, ru);
                     value = static_cast<float>(tree_value.execute());
                     fill_color = Colors::colorFromValue(value, static_cast<float>(min_val), static_cast<float>(max_val), false);
                 }
@@ -2029,6 +2170,8 @@ void MainWindow::showSnagsDetails(const ResourceUnit *ru, const QPointF &coord)
     double min_dist = 10000000000000;
 
     for (const auto &dt : dead_trees) {
+        if (!dt.species())
+            continue;
         double current_dist = distance(QPointF(dt.x(), dt.y()),coord);
         if (current_dist < min_dist) {
             min_dist = current_dist;
@@ -2042,7 +2185,7 @@ void MainWindow::showSnagsDetails(const ResourceUnit *ru, const QPointF &coord)
     // closest snag identified, populate items using the wrapper class
     QList<QTreeWidgetItem *> items;
     DeadTreeWrapper dtw;
-    dtw.setDeadTree(closest);
+    dtw.setDeadTree(closest, ru);
     const QStringList &names = dtw.getVariablesList();
 
     QString value;
@@ -2220,7 +2363,10 @@ void MainWindow::yearSimulated(int year)
     ui->modelRunProgress->setValue(year);
     labelMessage(QString("Running.... year %1 of %2. %3").arg(year).arg(mRemoteControl.totalYears()).arg(mRemoteControl.timeString()));
     mDoRepaint = true;
-    repaint();
+    if (ui->mainTabWidget->currentIndex() == 0)
+        repaint();
+    if (mResultVisualizer)
+        mResultVisualizer->onYearSimulated(year);
 }
 
 void MainWindow::modelFinished(QString errorMessage)
@@ -2280,7 +2426,10 @@ void MainWindow::setupModel()
     Model *model = mRemoteControl.model();
     if (model && model->isSetup()) {
         // set viewport of paintwidget
-        vp = Viewport(model->grid()->metricRect(), ui->PaintWidget->rect());
+        QRect paintRect = ui->PaintWidget->rect();
+        if (paintRect.width() < 50 || paintRect.height() < 50)
+            paintRect = ui->mainTabWidget->currentWidget()->rect();
+        vp = Viewport(model->grid()->metricRect(), paintRect);
         // dominance grid is the default view after model start
         ui->visDomGrid->setChecked(true);
         //ui->PaintWidget->update();
@@ -2310,6 +2459,8 @@ void MainWindow::setupModel()
         ui->scriptActiveScriptFile->setText(QString("%1").arg(mRemoteControl.loadedJavascriptFile()));
     labelMessage("Model created. Ready to run.");
     checkModelState();
+    if (mResultVisualizer)
+        mResultVisualizer->onModelCreated(ui->initFileName->text());
 
 }
 
@@ -2356,6 +2507,8 @@ void MainWindow::on_actionModelCreate_triggered()
 void MainWindow::on_actionModelDestroy_triggered()
 {
     mPaintNext.what = PaintObject::PaintNothing;
+    if (mResultVisualizer)
+        mResultVisualizer->onModelDestroyed();
     mRemoteControl.destroy();
     mRegenerationGrid.clear();
     checkModelState();
@@ -2391,7 +2544,10 @@ void MainWindow::on_actionRun_one_year_triggered()
     labelMessage(QString("Simulated a single year. year %1.").arg(mRemoteControl.currentYear()));
 
     mDoRepaint = true;
-    ui->PaintWidget->update();
+    if (ui->mainTabWidget->currentIndex() == 0)
+        ui->PaintWidget->update();
+    if (mResultVisualizer)
+        mResultVisualizer->onYearSimulated(mRemoteControl.currentYear());
     checkModelState();
 }
 
@@ -2400,6 +2556,8 @@ void MainWindow::on_actionReload_triggered()
     if (!mRemoteControl.canDestroy())
         return;
     mPaintNext.what = PaintObject::PaintNothing;
+    if (mResultVisualizer)
+        mResultVisualizer->onModelDestroyed();
     mRemoteControl.destroy();
     mRegenerationGrid.clear();
     setupModel();
@@ -2490,6 +2648,14 @@ void MainWindow::on_actionPerformance_triggered()
 
 QImage MainWindow::screenshot()
 {
+    if (mDoRepaint || ui->mainTabWidget->currentIndex() != 0) {
+        if (ui->PaintWidget->width() > 0 && ui->PaintWidget->height() > 0) {
+            if (ui->PaintWidget->drawImage().size() != ui->PaintWidget->size())
+                ui->PaintWidget->drawImage() = QImage(ui->PaintWidget->size(), QImage::Format_ARGB32_Premultiplied);
+            QPainter pxpainter(&ui->PaintWidget->drawImage());
+            repaintArea(pxpainter);
+        }
+    }
     return ui->PaintWidget->drawImage();
 }
 
@@ -2562,6 +2728,18 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 
 void MainWindow::on_actionImageToClipboard_triggered()
 {
+    if (ui->mainTabWidget->currentIndex() == 1 && mResultVisualizer) {
+        QImage vizImg = mResultVisualizer->grabCurrentImage();
+        if (!vizImg.isNull()) {
+            QString pth = GlobalSettings::instance()->path("screenshot.png", "temp");
+            if (!QDir(pth).exists())
+                pth = GlobalSettings::instance()->path("screenshot.png");
+            vizImg.save(pth);
+            qDebug() << "copied visualization image to clipboard. Saved the image also to: " << pth;
+            QApplication::clipboard()->setImage(vizImg);
+        }
+        return;
+    }
     //QClipboard *clipboard = QApplication::clipboard();
     QImage my_img = screenshot();
     // my_img.convertToFormat(QImage::Format_RGB32);
@@ -2816,6 +2994,8 @@ void MainWindow::on_actionDebug_triggered()
 
 void MainWindow::writeSettings()
 {
+    if (mActiveDockTabMode == 1)
+        syncDocksForMainTab(0);
     QSettings settings;
     settings.beginGroup("MainWindow");
     settings.setValue("geometry", saveGeometry());

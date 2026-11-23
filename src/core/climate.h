@@ -53,13 +53,15 @@ public:
     int longestDay() const { return mDayWithMaxLength; }
     bool northernHemishere() const { return mDayWithMaxLength<300; }
     int dayShorter10_5hrs() const { return mDayWith10_5hrs; }
-    int dayShorter14_5hrs() const { return mDayWith14_5hrs; }
+    int dayShorter14_5hrs() const { return mDayWithXhrs; }
+    int dayShorterXhrs() const { return mDayWithXhrs; }
 private:
     double mLatitude; ///< latitude in radians
     int mDayWithMaxLength; ///< day of year with maximum day length
     double mDaylength_h[366]; ///< daylength per day in hours
     int mDayWith10_5hrs; // last day of year with a day length > 10.5 hours (see Establishment)
-    int mDayWith14_5hrs; // last doy with at least 14.5 hours of day length
+    int mDayWithXhrs; // last doy with at least x (dayLengthLimit) hours of day length
+    double mDayLengthLimit; // configurable day length limit (hours)
 };
 
 class Climate
@@ -98,9 +100,11 @@ public:
     const Phenology &phenology(const int phenologyGroup) const; ///< phenology class of given type
     const Sun &sun() const { return mSun; } ///< solar radiation class
     double daylength_h(const int doy) const { return sun().daylength(doy); } ///< length of the day in hours
-
+    /// shifted climate data by half a year?
+    bool shiftedByHalfYear() const { return mSouthernHemisphere; }
 private:
     bool mIsSetup;
+    bool mSouthernHemisphere; ///< on southern hemisphere we shift climate data
     bool mDoRandomSampling; ///< if true, the sequence of years is randomized
     bool mTMaxAvailable; ///< tmax is part of the climate data
     QString mName;

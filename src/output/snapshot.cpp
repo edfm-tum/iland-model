@@ -150,7 +150,7 @@ public:
     {
         dataStream << x << y << species << dt_IsStanding << dt_DeathReason;
         dataStream << dt_YearsStandingDead << dt_YearsDowned << dt_CrownRadius;
-        dataStream << dt_InititalBiomass << dt_Biomass << dt_Volume;
+        dataStream << dt_InititalBiomass << dt_Biomass << dt_Volume << dt_DBH;
     }
     void extractDeadTreeFromDataStream(  QDataStream& dataStream )
     {
@@ -220,7 +220,7 @@ bool Snapshot::openDatabase(const QString &file_name, const bool read)
         // dead trees / DWD pieces
         q.exec("drop table deadtrees");
         q.exec("create table deadtrees (RUindex integer, posx integer, posy integer, species text, isStanding integer, deathReason integer,"  \
-               "yearsStandingDead integer, yearsDowned integer, volume float, initBiomass float, biomass float, crownRadius float)");
+               "yearsStandingDead integer, yearsDowned integer, volume float, initBiomass float, biomass float, crownRadius float, dbh float)");
         // understory
         q.exec("drop table understory");
         q.exec("create table understory (RUindex integer primary key, understory BLOB)");
@@ -329,8 +329,8 @@ bool Snapshot::loadSnapshot(const QString &file_name)
         if (fmod(to.x(), cRUSize) != 0. || fmod(to.y(), cRUSize) != 0.) {
             QPointF world_offset = GisGrid::modelToWorld(QPointF(0., 0.));
 
-            throw IException(QString("The current project area does not match the project area of the snapshot. The origin of the project area of the snapshot is: origin-x: %2m, origin-y: %3m, " \
-                                     "while your current origin is %4 m/%5 m. Deviations are allowed only in 100m steps (resource unit size)!").arg(file_name)
+            throw IException(QString("The current project area does not match the project area of the snapshot. The origin of the project area of the snapshot is: origin-x: %1m, origin-y: %2m, " \
+                                     "while your current origin is %3 m/%4 m. Deviations are allowed only in 100m steps (resource unit size)!").arg(file_name)
                              .arg(grid.origin().x()).arg(grid.origin().y()).arg(world_offset.x()).arg(world_offset.y()));
         }
 
@@ -656,6 +656,7 @@ bool Snapshot::loadStandSnapshot(const int stand_id, const MapGrid *stand_grid, 
             st >> magic;
             if (magic!=0xFFEEEEDD)
                 throw IException(QString("loadStandSnapshot: invalid data for deadtrees of stand").arg(stand_id));
+            QSet<ResourceUnit*> updated_rus;
             SnapshotItem item;
             while (!st.atEnd()) {
                 item.extractDeadTreeFromDataStream(st);
@@ -685,7 +686,12 @@ bool Snapshot::loadStandSnapshot(const int stand_id, const MapGrid *stand_grid, 
                 dt.mCrownRadius = item.dt_CrownRadius;
                 dt.mDBH = item.dt_DBH;
                 dt.updateDecayClass();
+                updated_rus.insert(ru);
                 ++dt_n;
+            }
+            for (ResourceUnit *ru : updated_rus) {
+                if (ru && ru->snag())
+                    ru->snag()->updateTotals();
             }
         }
     }
@@ -1195,7 +1201,7 @@ void Snapshot::loadSnags(QSqlDatabase db)
 
         // these values are not stored in DB but updated here
         s->mTotalOther = s->mOtherWood[0] + s->mOtherWood[1] + s->mOtherWood[2] + s->mOtherWood[3] + s->mOtherWood[4];
-        s->mTotalSnagCarbon = s->mSWD[0].C + s->mSWD[1].C + s->mSWD[2].C + s->mTotalOther.C;
+        s->mTotalSnagCarbon = s->mTotalSWD.C + s->mTotalOther.C;
 
 
         if (++n % 1000 == 0) {
@@ -1270,8 +1276,8 @@ void Snapshot::saveDeadTrees()
     QSqlDatabase db=QSqlDatabase::database("snapshot");
     QSqlQuery q(db);
     if (!q.prepare("insert into deadtrees (RUindex, posx, posy, species, isStanding, deathReason, "  \
-           "yearsStandingDead, yearsDowned, volume, initBiomass, biomass, crownRadius)" \
-                   " values (?,?,?,?, ?,?,?,?, ?,?,?,?)") )
+           "yearsStandingDead, yearsDowned, volume, initBiomass, biomass, crownRadius, dbh)" \
+                   " values (?,?,?,?, ?,?,?,?, ?,?,?,?, ?)") )
         throw IException(QString("Snapshot::saveDeadTrees: prepare:") + q.lastError().text());
 
 
@@ -1280,6 +1286,8 @@ void Snapshot::saveDeadTrees()
 
     for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         for (const auto &dt : ru->snag()->deadTrees()) {
+            if (!dt.species())
+                continue;
             q.addBindValue(ru->index());
             q.addBindValue(dt.x());
             q.addBindValue(dt.y());
@@ -1292,6 +1300,7 @@ void Snapshot::saveDeadTrees()
             q.addBindValue(dt.initialBiomass());
             q.addBindValue(dt.biomass());
             q.addBindValue(dt.crownRadius());
+            q.addBindValue(dt.dbh());
             if (!q.exec()) {
                 throw IException(QString("Snapshot::saveStandSnapshot, deadtrees: execute:") + q.lastError().text());
             }
@@ -1388,8 +1397,14 @@ void Snapshot::loadDeadTrees()
     QSqlDatabase db=QSqlDatabase::database("snapshot");
     QSqlQuery q(db);
     q.setForwardOnly(true); // avoid huge memory usage in query component
-    if (!q.exec("select RUindex, posx, posy, species, isStanding, deathReason, "  \
-                "yearsStandingDead, yearsDowned, volume, initBiomass, biomass, crownRadius from deadtrees")) {
+    // snapshots written before dbh was stored have no 'dbh' column: load them without it
+    const bool has_dbh = db.record("deadtrees").indexOf("dbh") >= 0;
+    QString dt_select = "select RUindex, posx, posy, species, isStanding, deathReason, "
+                        "yearsStandingDead, yearsDowned, volume, initBiomass, biomass, crownRadius";
+    if (has_dbh)
+        dt_select += ", dbh";
+    dt_select += " from deadtrees";
+    if (!q.exec(dt_select)) {
         qDebug() << "Error when loading from deadtrees table...." << q.lastError().text();
         return;
     }
@@ -1420,7 +1435,8 @@ void Snapshot::loadDeadTrees()
         dt.mInititalBiomass = q.value(ci++).toDouble();
         dt.mBiomass = q.value(ci++).toDouble();
         dt.mCrownRadius = q.value(ci++).toDouble();
-        dt.mDBH = q.value(ci++).toDouble();
+        if (has_dbh)
+            dt.mDBH = q.value(ci++).toDouble();
         dt.updateDecayClass();
 
         ++n;
@@ -1431,6 +1447,10 @@ void Snapshot::loadDeadTrees()
                 qDebug() << n << "dead trees loaded...";
                 DebugTimer::checkResponsiveness();
             }
+    }
+    for (ResourceUnit *r : mRUHash) {
+        if (r && r->snag())
+            r->snag()->updateTotals();
     }
     qDebug() << "Snapshot: finished loading dead trees. N=" << n ;
 

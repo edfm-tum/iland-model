@@ -22,6 +22,10 @@
 #include <QCoreApplication>
 #include <QMutex>
 
+#include <QDateTime>
+#include <QMutexLocker>
+#include <QHash>
+
 // static members
 QHash<QString, double> DebugTimer::mTimingList;
 
@@ -55,7 +59,7 @@ void DebugTimer::sampleClock(int ms)
 DebugTimer::~DebugTimer()
 {
     --m_count;
-
+#ifndef FONSTUDIO
     if (responsiveMode()) {
         qint64 diff = QDateTime::currentMSecsSinceEpoch() - ms_since_epoch;
         if (diff > 1000) {
@@ -66,6 +70,7 @@ DebugTimer::~DebugTimer()
                 QCoreApplication::processEvents();
         }
     }
+#endif
 
     double t = elapsed();
     if (!m_caption.isEmpty()) {
@@ -140,10 +145,10 @@ void DebugTimer::clearAllTimers()
 void DebugTimer::printAllTimers()
 {
     QHash<QString, double>::iterator i = mTimingList.begin();
-    qWarning() << "Total timers\n================";
+    qInfo() << "Total timers\n================";
     while (i != mTimingList.end()) {
         if (i.value()>0)
-            qWarning() << i.key() << ":" << timeStr(i.value());
+            qInfo() << i.key() << ":" << timeStr(i.value());
         ++i;
     }
 

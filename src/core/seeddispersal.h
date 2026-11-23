@@ -21,6 +21,7 @@
 #define SEEDDISPERSAL_H
 #include <QHash>
 #include "grid.h"
+#include "expression.h"
 class Species;
 class Tree;
 
@@ -46,6 +47,7 @@ public:
     static void finalizeExternalSeeds();
     /// setup tiles for parallel execution
     static void prepareParallelization(const Grid<float> &example_seed_map);
+    static void updateBackgroundFilter();
     // access
     const Grid<float> &seedMap() const { return mSeedMap; } ///< access to the seedMap
     const Species *species() const {return mSpecies; }
@@ -142,7 +144,8 @@ private:
 
     static QVector<SeedDispTask> mSeedDispTasks;
 
-
+    static bool mBackgroundSeedsEnabled; ///< true if background seeds are active for the current year
+    static Expression mBackgroundFilter; ///< filter expression (variable 'year') controlling background seeds
 };
 
 #endif // SEEDDISPERSAL_H

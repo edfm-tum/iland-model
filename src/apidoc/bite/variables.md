@@ -27,7 +27,7 @@ the given criteria, whereas in other cases a sum over the result of an expressio
 (e.g. calculation of agent carrying capacity) is used.
 
 Javascript functions are called with an object as a parameter (which depends on the context). The object is
-either a [tree](/apidoc/classes/Tree.html) Javascript object (with a limited number of properties), or a
+either a [tree](https://iland-model.org/apidoc/classes/iland/tree.html) Javascript object (with a limited number of properties), or a
 [cell object](link!!). Note that the performance of Javascript functions is generally
 lower than that of expressions. *Todo*: performance considerations (parallelization, overhead)
 
@@ -101,7 +101,7 @@ function accessCell(cell) {
 User-defined variables - which are essentially grids - can be added programmatically to an agent. The 
 added data can be accessed by expressions or Javascript code within the agent. Examples for user-defined
 data sets could be maps with initial infestation probability for an agent, 
-or maps with pre-calculated climatic suitability.
+or maps with pre-calculated climatic suitability. If the extent or resolution of a loaded grid does not match the agent's grid, it is automatically clipped to the simulation extent and resampled to the agent's cell resolution.
 
 The following example demonstrates the approach:
 

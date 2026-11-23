@@ -351,11 +351,13 @@ QStringList GlobalSettings::debugListCaptions(const DebugOutputs dbg)
                                            << "moss_fLight" << "moss_fDecid";
 
     case dDailyResponses: return QStringList() << "id" << "type" << "year" << "species" << "date" << "RU_index" << "rid"
-                                               << "waterResponse" << "tempResponse" << "VpdResponse" << "Radiation of day" << "util.Radiation";
+                             << "waterResponse" << "tempResponse" << "VpdResponse" << "Radiation_day" << "utilizableRad";
 
-    case dEstablishment: return QStringList() << "id" << "type" << "year" << "species" << "RU_index" << "rid"
-                                              << "avgProbDensity" << "TACAminTemp" << "TACAchill" << "TACAfrostFree" << "TACAgdd" << "TACAFrostAfterBud" << "waterLimitation" << "GDD" << "TACAAbioticEnv"
-                                              << "fEnvYr" <<"N_Established" ;
+    case dEstablishment:
+        return QStringList() << "id" << "type" << "year" << "species" << "RU_index" << "rid"
+                             << "avgSeedDensity" << "TACAminTemp" << "TACAchill" << "TACAfrostFree" << "TACAgdd"
+                             << "frostDaysAfterBudburst" << "waterLimitation" << "GDD" << "pAbiotic"
+                             << "fEnvYr" << "newSaplings" ;
 
     case dSaplingGrowth: return QStringList() << "id" << "type" << "year" << "species" << "RU_index" << "rid"
                                               << "Living_cohorts" << "averageHeight" << "averageAge" << "avgDeltaHPot" << "avgDeltaHRealized"

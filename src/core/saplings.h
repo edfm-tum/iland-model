@@ -105,7 +105,7 @@ struct alignas(64) SaplingCell {
                             if (!saplings[i].is_occupied())
                                 free=true;
                         }
-                        setState( free? (occupied? ECellState::CellEmpty: ECellState::CellFree) : ECellState::CellFull );
+                        setState( free ? (occupied ? ECellState::CellFree : ECellState::CellEmpty) : ECellState::CellFull );
                       }
     /// get an index to an open slot in the cell, or -1 if all slots are occupied
     int free_index() {

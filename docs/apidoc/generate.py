@@ -5,6 +5,7 @@
 import os
 import re
 import sys
+import textwrap
 
 # Paths relative to the script location
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -120,7 +121,33 @@ def replace_crosslinks(text, curr_cat):
                 label = class_name
                 
         return f"[{label}]({url})"
-    return pattern.sub(repl, text)
+    text = pattern.sub(repl, text)
+
+    # Translate markdown links with https://iland-model.org/<page> into relative links to ../../../wiki/<slug>.qmd
+    def repl_md_iland_url(m):
+        label = m.group(1)
+        page = m.group(2)
+        anchor = m.group(3) or ''
+        slug = page.replace('+', '-').lower()
+        if slug == 'output':
+            slug = 'outputs'
+        return f"[{label}](../../../wiki/{slug}.qmd{anchor})"
+
+    text = re.sub(r'\[([^\]]+)\]\(https?://iland-model\.org/([A-Za-z0-9_\+]+)(#[A-Za-z0-9_-]+)?\)', repl_md_iland_url, text)
+
+    # Translate bare https://iland-model.org/<page> into clickable markdown links
+    def repl_bare_iland_url(m):
+        page = m.group(1)
+        anchor = m.group(2) or ''
+        slug = page.replace('+', '-').lower()
+        if slug == 'output':
+            slug = 'outputs'
+        label = page.replace('+', ' ')
+        return f"[{label}](../../../wiki/{slug}.qmd{anchor})"
+
+    text = re.sub(r'(?<![\(\"\'\/])https?://iland-model\.org/([A-Za-z0-9_\+]+)(#[A-Za-z0-9_-]+)?', repl_bare_iland_url, text)
+
+    return text
 
 def convert_indented_code_blocks(text):
     """
@@ -156,9 +183,10 @@ def convert_indented_code_blocks(text):
             if in_block:
                 while block_lines and block_lines[-1] == '':
                     block_lines.pop()
-                new_lines.append("```javascript")
-                new_lines.extend(block_lines)
-                new_lines.append("```")
+                if block_lines:
+                    new_lines.append("```javascript")
+                    new_lines.extend(block_lines)
+                    new_lines.append("```")
                 in_block = False
                 block_lines = []
             new_lines.append(line)
@@ -166,103 +194,110 @@ def convert_indented_code_blocks(text):
     if in_block:
         while block_lines and block_lines[-1] == '':
             block_lines.pop()
-        new_lines.append("```javascript")
-        new_lines.extend(block_lines)
-        new_lines.append("```")
+        if block_lines:
+            new_lines.append("```javascript")
+            new_lines.extend(block_lines)
+            new_lines.append("```")
         
     return '\n'.join(new_lines)
 
 
 def parse_comment_block(block):
     """
-    Parses a single comment block and extracts YUI tags.
+    Parses a single comment block and extracts YUI tags cleanly.
     """
     # Clean leading * from the block while preserving internal markdown indentation
     lines = []
     for line in block.split('\n'):
-        line = line.rstrip()
-        match = re.match(r'^(\s*)\*(?: (.*)|(.*))?$', line)
+        line_str = line.rstrip()
+        match = re.match(r'^\s*\*(?: (.*)|(.*))?$', line_str)
         if match:
-            content = match.group(2) if match.group(2) is not None else (match.group(3) or '')
+            content = match.group(1) if match.group(1) is not None else (match.group(2) or '')
             lines.append(content)
         else:
-            if line.strip() == '':
-                lines.append('')
-            else:
-                lines.append(line)
+            lines.append(line_str)
         
-    content = "\n".join(lines).strip()
-    
-    tags = {}
-    
-    # Extract tags
-    class_match = re.search(r'@class\s+(\w+)', content)
-    if class_match:
-        tags['class'] = class_match.group(1)
+    # Separate into sections divided by lines starting with @tag
+    sections = []
+    curr_lines = []
+    for line in lines:
+        if re.match(r'^\s*@\w+', line):
+            if curr_lines:
+                sections.append(curr_lines)
+                curr_lines = []
+        curr_lines.append(line)
+    if curr_lines:
+        sections.append(curr_lines)
+
+    tags = {
+        'params': []
+    }
+    main_desc_lines = []
+
+    for sec in sections:
+        if not sec:
+            continue
+        first_line = sec[0].strip()
+        if first_line.startswith('@'):
+            tag_name_match = re.match(r'^@(\w+)', first_line)
+            if not tag_name_match:
+                continue
+            tag_name = tag_name_match.group(1)
+            sec_text = "\n".join(sec).strip()
+
+            if tag_name == 'class':
+                m = re.search(r'@class\s+(\w+)', sec_text)
+                if m: tags['class'] = m.group(1)
+            elif tag_name == 'method':
+                m = re.search(r'@method\s+(\w+)', sec_text)
+                if m: tags['method'] = m.group(1)
+            elif tag_name == 'property':
+                m = re.search(r'@property\s+(\w+)', sec_text)
+                if m: tags['property'] = m.group(1)
+            elif tag_name == 'type':
+                m = re.search(r'@type\s+(\S+)', sec_text)
+                if m: tags['type'] = m.group(1)
+            elif tag_name.lower() in ('readonly', 'read-only'):
+                tags['readonly'] = True
+            elif tag_name == 'title':
+                m = re.search(r'@title\s+(.*)', sec_text)
+                if m: tags['title'] = m.group(1).strip()
+            elif tag_name == 'module':
+                m = re.search(r'@module\s+(\S+)', sec_text)
+                if m: tags['module'] = m.group(1).strip()
+            elif tag_name == 'param':
+                m = re.search(r'@param\s+(?:\{([^}]+)\}\s+)?(\w+)\s*(.*)', sec_text, re.DOTALL)
+                if m:
+                    ptype = m.group(1) or 'any'
+                    pname = m.group(2)
+                    pdesc = m.group(3).strip()
+                    tags['params'].append({
+                        'type': ptype,
+                        'name': pname,
+                        'desc': pdesc
+                    })
+            elif tag_name in ('return', 'returns'):
+                m = re.search(r'@returns?\s+(?:\{([^}]+)\}\s+)?(.*)', sec_text, re.DOTALL)
+                if m:
+                    rtype = m.group(1) or 'void'
+                    rdesc = m.group(2).strip()
+                    tags['return'] = {
+                        'type': rtype,
+                        'desc': rdesc
+                    }
+            elif tag_name.lower() == 'example':
+                ex_body_lines = sec[1:] if len(sec) > 1 else []
+                tags['example'] = textwrap.dedent("\n".join(ex_body_lines)).strip()
+            elif tag_name == 'description':
+                m = re.search(r'@description\s*(.*)', sec_text, re.DOTALL)
+                if m:
+                    tags['description'] = m.group(1).strip()
+        else:
+            main_desc_lines.extend(sec)
+
+    if 'description' not in tags:
+        tags['description'] = textwrap.dedent("\n".join(main_desc_lines)).strip()
         
-    method_match = re.search(r'@method\s+(\w+)', content)
-    if method_match:
-        tags['method'] = method_match.group(1)
-        
-    prop_match = re.search(r'@property\s+(\w+)', content)
-    if prop_match:
-        tags['property'] = prop_match.group(1)
-        
-    type_match = re.search(r'@type\s+(\w+)', content)
-    if type_match:
-        tags['type'] = type_match.group(1)
-        
-    if '@readOnly' in content or '@readonly' in content:
-        tags['readonly'] = True
-        
-    title_match = re.search(r'@title\s+(.*)', content)
-    if title_match:
-        tags['title'] = title_match.group(1).strip()
-        
-    module_match = re.search(r'@module\s+(\S+)', content)
-    if module_match:
-        tags['module'] = module_match.group(1).strip()
-        
-    # Params tags
-    param_matches = re.finditer(r'@param\s+\{(\w+)\}\s+(\w+)\s+(.*?)(?=\n@|\Z)', content, re.DOTALL)
-    params = []
-    for pm in param_matches:
-        params.append({
-            'type': pm.group(1),
-            'name': pm.group(2),
-            'desc': pm.group(3).strip()
-        })
-    if params:
-        tags['params'] = params
-        
-    # Return tag
-    return_match = re.search(r'@return\s+\{(\w+)\}\s+(.*?)(?=\n@|\Z)', content, re.DOTALL)
-    if return_match:
-        tags['return'] = {
-            'type': return_match.group(1),
-            'desc': return_match.group(2).strip()
-        }
-        
-    # Example tag
-    example_match = re.search(r'@Example\s*(.*?)(?=\n@|\Z)', content, re.DOTALL)
-    if not example_match:
-        example_match = re.search(r'@example\s*(.*?)(?=\n@|\Z)', content, re.DOTALL)
-    if example_match:
-        tags['example'] = example_match.group(1).strip()
-        
-    # Extract description
-    desc_tag_match = re.search(r'@description\s*(.*?)(?=\n@|\Z)', content, re.DOTALL)
-    if desc_tag_match:
-        tags['description'] = desc_tag_match.group(1).strip()
-    else:
-        # Fallback to description before any tag
-        desc_lines = []
-        for line in lines:
-            if line.strip().startswith('@'):
-                break
-            desc_lines.append(line)
-        tags['description'] = "\n".join(desc_lines).strip()
-    
     return tags
 
 def extract_comments_from_file(file_path):
@@ -610,6 +645,131 @@ def generate_bite_docs():
                 
         content = re.sub(r'\[([^\]]+)\]\(([^)]+)\.md\)', link_repl, content)
         
+        # 1.5. Translate other absolute/relative links pointing to class docs, wiki pages, etc.
+        def resolve_other_links(match):
+            label = match.group(1)
+            target = match.group(2).strip('\\')
+            
+            # cell object placeholder
+            if target == 'link!!':
+                if label.lower() == 'cell object' or 'cell' in label.lower():
+                    return f"[{label}](bitecell.qmd)"
+                return f"[{label}](index.qmd)"
+                
+            # apidoc classes links
+            # Matches: /apidoc/classes/Name.html, https://iland-model.org/apidoc/classes/Name.html, etc.
+            # Handles optional .org and optional trailing fragment
+            apidoc_match = re.match(r'^(?:https?://(?:www\.)?iland-model(?:\.org)?)?/?apidoc/classes/(?:(?P<cat>[a-zA-Z0-9_\-]+)/)?(?P<cls>\w+)\.html(?:#(?P<frag>\w+))?$', target)
+            if apidoc_match:
+                c_name = apidoc_match.group('cls')
+                fragment = apidoc_match.group('frag')
+                c_key = c_name.lower()
+                target_cat = apidoc_match.group('cat')
+                
+                # Check parsed classes if populated
+                if not target_cat:
+                    for parsed_c_name, parsed_c_data in classes.items():
+                        if parsed_c_name.lower() == c_key:
+                            target_cat = parsed_c_data['category']
+                            c_name = parsed_c_name
+                            break
+                        
+                if target_cat:
+                    res_url = f"../apidoc/classes/{target_cat}/{c_name.lower()}.qmd"
+                else:
+                    # Fallbacks
+                    if c_key in ["treelist", "saplinglist", "deadtreelist", "stand", "activity", "agent", "schedule"]:
+                        res_url = f"../apidoc/classes/abe/{c_key}.qmd"
+                    else:
+                        res_url = f"../apidoc/classes/iland/{c_key}.qmd"
+                if fragment:
+                    res_url += f"#{fragment.lower()}"
+                return f"[{label}]({res_url})"
+                
+            # general wiki pages or root links on iland-model.org
+            wiki_match = re.match(r'^(?:https?://(?:www\.)?iland-model\.org)?/([^?\s#]+)(?:#([^\s]*))?$', target)
+            if wiki_match:
+                page = wiki_match.group(1)
+                fragment = wiki_match.group(2)
+                page_clean = page.replace('+', '-').replace('%20', '-').lower()
+                
+                if page_clean == 'bite':
+                    res_url = "index.qmd"
+                    if fragment:
+                        res_url += f"#{fragment.lower()}"
+                    return f"[{label}]({res_url})"
+                    
+                if page_clean.startswith('bite/'):
+                    bite_page = page_clean[5:]
+                    res_url = "index.qmd" if (not bite_page or bite_page == 'index') else f"{bite_page}.qmd"
+                    if fragment:
+                        res_url += f"#{fragment.lower()}"
+                    return f"[{label}]({res_url})"
+                    
+                # check existing wiki file
+                wiki_dir = os.path.join(SCRIPT_DIR, "../wiki")
+                qmd_path = os.path.join(wiki_dir, f"{page_clean}.qmd")
+                if os.path.exists(qmd_path):
+                    res_url = f"../wiki/{page_clean}.qmd"
+                    if fragment:
+                        res_url += f"#{fragment.lower()}"
+                    return f"[{label}]({res_url})"
+                    
+            # general root link fallback
+            if target in ["https://iland-model.org", "https://iland-model.org/"]:
+                return f"[{label}](../index.qmd)"
+                
+            return match.group(0)
+
+        content = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', resolve_other_links, content)
+
+        # 1.6. Translate `<https://iland-model.org/...>` autolinks
+        def autolink_repl(match):
+            url = match.group(1).strip('\\')
+            # Match apidoc classes
+            apidoc_match = re.match(r'^(?:https?://(?:www\.)?iland-model(?:\.org)?)?/?apidoc/classes/(?:(?P<cat>[a-zA-Z0-9_\-]+)/)?(?P<cls>\w+)\.html(?:#(?P<frag>\w+))?$', url)
+            if apidoc_match:
+                c_name = apidoc_match.group('cls')
+                fragment = apidoc_match.group('frag')
+                c_key = c_name.lower()
+                target_cat = apidoc_match.group('cat')
+                if not target_cat:
+                    for parsed_c_name, parsed_c_data in classes.items():
+                        if parsed_c_name.lower() == c_key:
+                            target_cat = parsed_c_data['category']
+                            c_name = parsed_c_name
+                            break
+                if target_cat:
+                    res_url = f"../apidoc/classes/{target_cat}/{c_name.lower()}.qmd"
+                else:
+                    if c_key in ["treelist", "saplinglist", "deadtreelist", "stand", "activity", "agent", "schedule"]:
+                        res_url = f"../apidoc/classes/abe/{c_key}.qmd"
+                    else:
+                        res_url = f"../apidoc/classes/iland/{c_key}.qmd"
+                if fragment:
+                    res_url += f"#{fragment.lower()}"
+                return f"[{c_name}]({res_url})"
+            
+            # Match wiki pages
+            wiki_match = re.match(r'^(?:https?://(?:www\.)?iland-model\.org)?/([^?\s#]+)(?:#([^\s]*))?$', url)
+            if wiki_match:
+                page = wiki_match.group(1)
+                fragment = wiki_match.group(2)
+                page_clean = page.replace('+', '-').replace('%20', '-').lower()
+                
+                # Check existing wiki file
+                wiki_dir = os.path.join(SCRIPT_DIR, "../wiki")
+                qmd_path = os.path.join(wiki_dir, f"{page_clean}.qmd")
+                if os.path.exists(qmd_path):
+                    res_url = f"../wiki/{page_clean}.qmd"
+                    if fragment:
+                        res_url += f"#{fragment.lower()}"
+                    label = page_clean.replace('-', ' ').title()
+                    return f"[{label}]({res_url})"
+            return match.group(0)
+            
+        content = re.sub(r'<([^<>]+)>', autolink_repl, content)
+        
         # 2. Resolve image paths:
         # e.g. ![Bite](img/bite_overview.png ':size=600') -> ![Bite](/img/bite_overview.png){width=600px}
         def img_repl(match):
@@ -704,15 +864,23 @@ def generate_settings_doc():
         
         page_clean = page.replace('+', '-').replace('%20', '-').lower()
         
+        docs_dir = os.path.join(SCRIPT_DIR, "..")
         wiki_dir = os.path.join(SCRIPT_DIR, "../wiki")
-        qmd_path = os.path.join(wiki_dir, f"{page_clean}.qmd")
+        qmd_wiki_path = os.path.join(wiki_dir, f"{page_clean}.qmd")
+        qmd_top_path = os.path.join(docs_dir, f"{page_clean}.qmd")
         
-        if os.path.exists(qmd_path):
+        if os.path.exists(qmd_wiki_path):
             rel_target = f"{page_clean}.qmd"
             if fragment:
                 fragment_clean = fragment.replace('+', '-').replace('%20', '-')
                 rel_target += f"#{fragment_clean}"
-            
+            link_text = page_clean.replace('-', ' ').title()
+            return f"[{link_text}]({rel_target})"
+        elif os.path.exists(qmd_top_path):
+            rel_target = f"../{page_clean}.qmd"
+            if fragment:
+                fragment_clean = fragment.replace('+', '-').replace('%20', '-')
+                rel_target += f"#{fragment_clean}"
             link_text = page_clean.replace('-', ' ').title()
             return f"[{link_text}]({rel_target})"
         else:

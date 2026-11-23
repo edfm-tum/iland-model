@@ -194,6 +194,8 @@ Expression::Expression()
     m_expr = 0;
     m_execList = 0;
     m_empty = true;
+    m_parsed = false;
+    m_strict = true;
 }
 
 
@@ -310,6 +312,10 @@ void Expression::setExpression(const QString& aExpression)
 
     for (int i=0; i<10; i++)
         m_varSpace[i]=0.;
+    if (m_parsed)
+        m_varList.clear();
+    m_externVarNames.clear();
+    mLinearized.clear();
     m_parsed=false;
     m_catchExceptions = false;
     m_errorMsg = "";
@@ -321,9 +327,12 @@ void Expression::setExpression(const QString& aExpression)
     m_incSumEnabled=false;
     m_empty=aExpression.trimmed().isEmpty();
     // Buffer:
-    m_execListSize = 5; // inital value...
-    if (!m_execList)
-        m_execList = new ExtExecListItem[m_execListSize]; // init
+    if (m_execList) {
+        delete[] m_execList;
+        m_execList = nullptr;
+    }
+    m_execListSize = 5; // initial value...
+    m_execList = new ExtExecListItem[m_execListSize];
 
     mLinearizeMode = 0; // linearization is switched off
 }
@@ -417,11 +426,12 @@ void  Expression::parse_levelL1()
         parse_level0();
         int logicaltok=0;
         if (op=="<") logicaltok=opLowerThen;
-        if (op==">") logicaltok=opGreaterThen;
-        if (op=="<>") logicaltok=opNotEqual;
-        if (op=="<=") logicaltok=opLowerOrEqual;
-        if (op==">=") logicaltok=opGreaterOrEqual;
-        if (op=="=")  logicaltok=opEqual;
+        else if (op==">") logicaltok=opGreaterThen;
+        else if (op=="<>") logicaltok=opNotEqual;
+        else if (op=="<=") logicaltok=opLowerOrEqual;
+        else if (op==">=") logicaltok=opGreaterOrEqual;
+        else if (op=="=")  logicaltok=opEqual;
+        else throw IException(QString("Invalid comparison operator '%1' (use '=' for equality, '<>' for inequality).").arg(op));
 
         m_execList[m_execIndex].Type=etCompare;
         m_execList[m_execIndex].Value=0;
@@ -496,8 +506,11 @@ void  Expression::atom()
             }
         }
         next_token();
-    } else if (m_state==etStop || m_state==etUnknown)
+    } else if (m_state==etStop || m_state==etUnknown) {
         throw IException("Unexpected end of m_expression.");
+    } else {
+        throw IException(QString("Unexpected token '%1' in expression.").arg(m_token));
+    }
 }
 
 
@@ -519,18 +532,17 @@ void  Expression::parse_level2()
 void  Expression::parse_level3()
 {
     // unary operator (- bzw. +)
-    QString op;
-    op=m_token;
-    bool Unary=false;
-    if (op=="-" && (m_lastState==etOperator || m_lastState==etUnknown ||
-                      m_lastState==etCompare || m_lastState==etLogical ||
-                      m_lastState==etFunction || m_lastState==etDelimeter)) {
+    QString op = m_token;
+    bool Unary = false;
+    if ((op=="-" || op=="+") && (m_lastState==etOperator || m_lastState==etUnknown || m_lastState==etCompare || m_lastState==etLogical || m_lastState==etFunction || m_lastState==etDelimeter)) {
         next_token();
-        Unary=true;
+        Unary = true;
     }
-    parse_level4();
+    if (Unary)
+        parse_level3();
+    else
+        parse_level4();
     if (Unary && op=="-") {
-        //FResult=-FResult;
         m_execList[m_execIndex].Type=etOperator;
         m_execList[m_execIndex].Value=0;
         m_execList[m_execIndex++].Index='_';
@@ -543,8 +555,6 @@ void  Expression::parse_level4()
 {
     // Klammer und Funktionen
     QString func;
-    atom();
-    //double temp=FResult;
     if (m_token=="(" || m_state==etFunction) {
         func=m_token;
         if (func=="(")   // klammerausdruck
@@ -559,12 +569,17 @@ void  Expression::parse_level4()
             next_token();
             //m_token="{";
             // bei funktionen mit mehreren Parametern
-            while (m_token!=")") {
+            while (m_token!=")" && m_state!=etStop) {
                 argcount++;
                 parse_levelL0();
-                if (m_state==etDelimeter)
+                if (m_state==etDelimeter) {
                     next_token();
+                    if (m_token==")")
+                        throw IException(QString("Trailing comma in function '%1' in [%2].").arg(func, m_expression));
+                }
             }
+            if (argcount==0)
+                throw IException(QString("Function %1 requires arguments!").arg(func));
             if (MaxArgCount[idx]>0 && MaxArgCount[idx]!=argcount)
                 throw IException( QString("Function %1 assumes %2 arguments!").arg(func).arg(MaxArgCount[idx]));
             //throw std::logic_error("Funktion " + func + " erwartet " + std::string(MaxArgCount[idx]) + " Parameter!");
@@ -576,6 +591,8 @@ void  Expression::parse_level4()
         if (m_token!="}" && m_token!=")") // Fehler
             throw IException(QString("Expression::unbalanced number of parentheses in [%1].").arg(m_expression));
         next_token();
+    } else {
+        atom();
     }
 }
 
@@ -835,13 +852,9 @@ double Expression::execute_unopt(double *varlist, ExpressionWrapper *object) con
     int i;
     double result=0.;
     double Stack[200];
-    bool   LogicStack[200];
-    bool   *lp=LogicStack;
     double *p=Stack;  // p=head pointer
-    *lp++=true; // zumindest eins am anfang...
     if (isEmpty()) {
         // leere expr.
-        //m_logicResult=false;
         return 0.;
     }
     while (exec->Type!=etStop) {
@@ -887,7 +900,7 @@ double Expression::execute_unopt(double *varlist, ExpressionWrapper *object) con
                     *(p-1)=(*p>*(p-1))?*p:*(p-1);
                 break;
             case 8: // if
-                if (*(p-2)==1) // true
+                if (*(p-2) != 0.) // true
                     *(p-2)=*(p-1);
                 else
                     *(p-2)=*p; // false
@@ -923,36 +936,27 @@ double Expression::execute_unopt(double *varlist, ExpressionWrapper *object) con
             }
             p++;
             break;
-        case etLogical:
+        case etLogical: {
             p--;
-            lp--;
+            const bool lhs = (*(p-1) != 0.);
+            const bool rhs = (*p != 0.);
             switch (exec->Index) {
-            case opAnd: *(lp-1)=(*(lp-1) && *lp);  break;
-            case opOr:  *(lp-1)=(*(lp-1) || *lp);  break;
+                case opAnd: *(p-1) = (lhs && rhs) ? 1. : 0.; break;
+                case opOr:  *(p-1) = (lhs || rhs) ? 1. : 0.; break;
             }
-            if (*(lp-1))
-                *(p-1)=1;
-            else
-                *(p-1)=0;
-            break;
+            break; }
         case etCompare: {
             p--;
             bool LogicResult=false;
             switch (exec->Index) {
-            case opEqual: LogicResult=(*(p-1)==*p); break;
-            case opNotEqual: LogicResult=(*(p-1)!=*p); break;
-            case opLowerThen: LogicResult=(*(p-1)<*p); break;
-            case opGreaterThen: LogicResult=(*(p-1)>*p); break;
-            case opGreaterOrEqual: LogicResult=(*(p-1)>=*p); break;
-            case opLowerOrEqual: LogicResult=(*(p-1)<=*p); break;
-            }
-            if (LogicResult) {
-                *(p-1)=1.;   // 1 means true...
-            } else {
-                *(p-1)=0.;
-            }
-
-            *lp++=LogicResult;
+                 case opEqual: LogicResult=(*(p-1)==*p); break;
+                 case opNotEqual: LogicResult=(*(p-1)!=*p); break;
+                 case opLowerThen: LogicResult=(*(p-1)<*p); break;
+                 case opGreaterThen: LogicResult=(*(p-1)>*p); break;
+                 case opGreaterOrEqual: LogicResult=(*(p-1)>=*p); break;
+                 case opLowerOrEqual: LogicResult=(*(p-1)<=*p); break;
+                 }
+            *(p-1) = LogicResult ? 1. : 0.;
             break; }
         case etStop: case etUnknown: case etDelimeter: throw IException(QString("invalid token during execution: %1").arg(m_expression));
         } // switch()
@@ -969,13 +973,17 @@ double Expression::execute_unopt(double *varlist, ExpressionWrapper *object) con
 
 double * Expression::addVar(const QString& VarName)
 {
+    if (m_parsed) {
+        m_varList.clear();
+        m_parsed = false;
+    }
     // add var
     int idx=m_varList.indexOf(VarName);
     if (idx==-1) {
+        if (m_varList.size() >= EXPRNLOCALVARS)
+            throw IException("The expression uses too many (local) variables!");
         m_varList+=VarName;
     }
-    if (m_varList.size() >= EXPRNLOCALVARS)
-        throw IException("The expression uses too many (local) variables!");
     return &m_varSpace[getVarIndex(VarName)];
 }
 
@@ -1226,9 +1234,3 @@ void Expression::linearize2d(const double low_x, const double high_x,
     mLinearizeMode = 2;
 
 }
-
-
-
-
-
-

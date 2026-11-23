@@ -33,7 +33,7 @@ Welcome to the central portal for navigating the **iLand** (individual-based for
   <div class="col-md-6 mb-4">
     <div class="card h-100 shadow-sm">
       <div class="card-body">
-        <h3 class="card-title text-primary"><i class="bi bi-activity"></i> Physiological Processes</h3>
+        <h3 class="card-title text-primary"><a href="wiki/physiological-processes.html" class="text-decoration-none text-primary"><i class="bi bi-activity"></i> Physiological Processes</a></h3>
         <p class="card-text">
           Continuous demographic and physiological processes driving resource acquisition, primary production, carbon/nitrogen allocation, water cycles, and decomposition.
         </p>
@@ -68,7 +68,7 @@ Welcome to the central portal for navigating the **iLand** (individual-based for
   <div class="col-md-6 mb-4">
     <div class="card h-100 shadow-sm">
       <div class="card-body">
-        <h3 class="card-title text-primary"><i class="bi bi-people"></i> Demographic Processes</h3>
+        <h3 class="card-title text-primary"><a href="wiki/demographic-processes.html" class="text-decoration-none text-primary"><i class="bi bi-people"></i> Demographic Processes</a></h3>
         <p class="card-text">
           The continuous life-cycle stages of the forest: energy capture leads to individual tree growth, stress triggers tree mortality, and seeds disperse to establish regeneration.
         </p>
@@ -273,9 +273,9 @@ Welcome to the central portal for navigating the **iLand** (individual-based for
         </p>
         <ul class="small ps-3">
           <li><a href="apidoc/index.html"><strong>JavaScript API Reference</strong></a></li>
-          <li><a href="apidoc/classes/globals.html">Globals Class</a> | <a href="apidoc/classes/grid.html">Grid Class</a></li>
-          <li><a href="apidoc/classes/fmengine.html">ABE Forest Management Engine</a></li>
-          <li><a href="apidoc/classes/thinning.html">ABE Thinning Class</a></li>
+          <li><a href="apidoc/classes/iland/globals.html">Globals Class</a> | <a href="apidoc/classes/iland/grid.html">Grid Class</a></li>
+          <li><a href="apidoc/classes/abe/fmengine.html">ABE Forest Management Engine</a></li>
+          <li><a href="apidoc/classes/abe-library/thinning.html">ABE Thinning Class</a></li>
           <li><a href="bite/index.html"><strong>Bite Engine API Reference</strong></a></li>
         </ul>
       </div>
@@ -291,7 +291,7 @@ Welcome to the central portal for navigating the **iLand** (individual-based for
           Connect with other iLand developers or browse model applications.
         </p>
         <ul class="small ps-3">
-          <li><a href="wiki/iland-publications.html">Scientific Publications</a></li>
+          <li><a href="iland-publications.html">Scientific Publications</a></li>
           <li><a href="https://iland-model.org/iland-book" target="_blank">The iLand Book (Quarto Guide)</a></li>
           <li><a href="https://discord.gg/e5trneUKav" target="_blank">Join iLand Discord Channel</a></li>
           <li><a href="wiki/release-notes.html">iLand Version Release Notes</a></li>

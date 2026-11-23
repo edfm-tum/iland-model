@@ -250,7 +250,9 @@ const static QStringList deadTreeVarList = QStringList()<< baseVarList << "x" <<
                                             "snag" << // 2
                                             "species" << "volume" << // 3,4
                                             "decayClass" << "biomass" << "remaining" << // 5,6,7
-                                           "yearsStanding" << "yearsDowned" << "reason" // 8,9, 10
+                                           "yearsStanding" << "yearsDowned" << "reason" << // 8,9, 10
+                                           "dbh" << // 11
+                                           "ruindex" // 12
     ;
 const QStringList DeadTreeWrapper::getVariablesList()
 {
@@ -266,7 +268,7 @@ double DeadTreeWrapper::value(const int variableIndex)
         case 0: return mDeadTree->x(); // x
         case 1: return mDeadTree->y(); // y
         case 2: return mDeadTree->isStanding(); // snag
-        case 3: return mDeadTree->species()->index(); // species
+        case 3: return mDeadTree->species() ? mDeadTree->species()->index() : -1; // species
         case 4: return mDeadTree->volume(); // volume
         case 5: return mDeadTree->decayClass(); // decayClass
         case 6: return mDeadTree->biomass(); // biomass
@@ -274,7 +276,9 @@ double DeadTreeWrapper::value(const int variableIndex)
         case 8: return mDeadTree->yearsStanding(); // yearsStanding
         case 9: return mDeadTree->yearsDowned(); // yearsDowned
         case 10: return mDeadTree->reason(); // reason of death
+        case 11: return mDeadTree->dbh(); // dbh
+        case 12: return mRU ? static_cast<double>(mRU->index()) : -1.; // ruindex
 
     }
-    return 0;
+    return ExpressionWrapper::value(variableIndex);
 }

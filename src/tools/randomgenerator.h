@@ -51,9 +51,9 @@ public:
     }
 
     static void setup(const ERandomGenerators gen, const unsigned oneSeed) {
-        instance().mGeneratorType = gen;
-        instance().seed(oneSeed); // Seeds THIS thread's generator
-        instance().checkGenerator();
+        setGeneratorType(gen);
+        seed(oneSeed); // Seeds THIS thread's generator
+        checkGenerator();
     }
 
     static void seed(const unsigned oneSeed); // Implementation in .cpp

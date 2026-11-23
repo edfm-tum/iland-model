@@ -190,6 +190,9 @@ void SpeciesSet::seedDistribution(QString filter_species)
     DebugTimer t("seed dispersal (all species)");
     QElapsedTimer manual_timer; manual_timer.start();
 
+    // evaluate background seed filter for current year
+    SeedDispersal::updateBackgroundFilter();
+
     if (SeedDispersal::isTiled()) {
 
         // lambda

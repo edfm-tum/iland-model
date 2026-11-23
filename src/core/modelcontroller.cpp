@@ -195,14 +195,15 @@ void ModelController::create()
         GlobalSettings::instance()->setCurrentYear(1); // reset clock
         // initialization of trees, output on startup
         mModel->beforeRun();
-        GlobalSettings::instance()->executeJSFunction("onAfterCreate");
+        if (ScriptGlobal::lastErrorMessage().isEmpty())
+            GlobalSettings::instance()->executeJSFunction("onAfterCreate");
     } catch(const IException &e) {
         QString error_msg = e.message();
+        qWarning() << error_msg;
         Helper::msg(error_msg);
         mLastError = error_msg;
         mHasError = true;
         mIsStartingUp = false;
-        qDebug() << error_msg;
     }
     emit bufferLogs(false);
 
@@ -728,17 +729,15 @@ Grid<double> *ModelController::preparePaintGrid(QObject *handler, QString name, 
     // the handler slot should return a pointer to a (double) grid
     Grid<double> *grid_ptr = nullptr;
     bool success = false;
-    handler->dumpObjectTree();
 
-
-    //if (handler->metaObject()->indexOfMethod("paintGrid")>-1) {
+    if (handler && handler->metaObject()->indexOfMethod(QMetaObject::normalizedSignature("paintGrid(QString,QStringList&,QStringList&)")) > -1) {
         success = QMetaObject::invokeMethod(handler, "paintGrid", Qt::DirectConnection,
                                                  Q_RETURN_ARG(Grid<double> *, grid_ptr),
                                                  Q_ARG(QString, name),
                                                  Q_ARG(QStringList&, rNamesColors->first),
                                                  Q_ARG(QStringList&, rNamesColors->second)
                                                  );
-    //}
+    }
 
     if (success) {
         return grid_ptr;

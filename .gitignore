@@ -10,8 +10,13 @@ deploy
 /src/ilandc/Makefile
 project_file.xml
 .qtc_clangd
+/src/ilandc/Makefile
 build/
 .DS_Store
 _site
 .obsidian/
 .Rhistory
+/docs/docs.Rproj
+tests/**/output/
+tests/**/log/
+tests/**/temp/

@@ -335,8 +335,10 @@ void Model::setupSpace()
                     if (*p != 0) {
                         QString err_msg = QString("Setup of landscape: The resource unit " \
                                                   "with center point (%1/%2) is null (according to environment grid), " \
-                                                  "but the stand grid seems to have valid stands there. This is not good. \n" \
-                                                  "Check for overlap of your stand grid / environment grid, and the log file.").
+                                                  "but the stand grid seems to have valid stands there.\n" \
+                                                  "This can happen when grids for environment, stands and the world origin do not align. " \
+                                                  "Recommendation: env/stand grid should have the same origin, offset from environment grid to location.X and location.Y should be multiples of 100m, and every pixel on the stand grid needs to be within a valid resource unit. \n" \
+                                                  "Check the log file, and https://discord.com/channels/1149281788204691497/1498657149713121280").
                                           arg(r.center().x()).arg(r.center().y());
                         throw IException(err_msg);
                     }
@@ -561,7 +563,8 @@ void Model::loadProject()
         ScriptGlobal::loadScript(script_file);
         g->controller()->setLoadedJavascriptFile(script_file);
         // call the global event very early in the process of creating the model
-        GlobalSettings::instance()->executeJSFunction("onBeforeCreate");
+        if (ScriptGlobal::lastErrorMessage().isEmpty())
+            GlobalSettings::instance()->executeJSFunction("onBeforeCreate");
     }
 
 
@@ -926,12 +929,11 @@ void Model::beforeRun()
     GlobalSettings::instance()->setCurrentYear(0); // set clock to "0" (for outputs with initial state)
 
     QStringList startup_outputs;
-    startup_outputs << "stand" << "landscape" << "sapling" << "saplingdetail" << "tree" << "dynamicstand"
+    startup_outputs << "stand" << "landscape" << "sapling" << "saplingdetail" << "tree" << "deadtree" << "dynamicstand"
                     << "carbon" << "svdstate" << "devstage" << "ecoviz" << "customagg";
     if (did_understory_spinup)
         startup_outputs << "understory";
     GlobalSettings::instance()->outputManager()->executeParallel(startup_outputs);
-
     GlobalSettings::instance()->outputManager()->save(); // commit database changes
 
 
@@ -1117,9 +1119,8 @@ void Model::runYear()
     // create outputs
     setCurrentTask("Write outputs");
     OutputManager *om = GlobalSettings::instance()->outputManager();
-
     QStringList outputs;
-    outputs << "tree" << "treeremoved" << "stand" << "landscape" << "landscape_removed" << "sapling" << "saplingdetail"
+    outputs << "tree" << "treeremoved" << "deadtree" << "stand" << "landscape" << "landscape_removed" << "sapling" << "saplingdetail"
             << "production_month" << "dynamicstand" << "standdead" << "management" << "carbon" << "carbonflow"
             << "soilinput" << "water" << "svdgpp" << "svdstate" << "svdindicator" << "svduniquestate"
             << "devstage" << "ecoviz" << "customagg" << "understory";

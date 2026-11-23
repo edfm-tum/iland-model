@@ -276,11 +276,9 @@ bool FomeScript::updateManagement(QJSValue program, QString name)
         }
         stp->setup(program, name);
         // update associated stands (fix stand flags)
-        QMultiMapIterator<FMUnit*, FMStand*> i(ForestManagementEngine::instance()->stands());
-        while (i.hasNext()) {
-            i.next();
-            if (i.value()->stp() == stp)
-                i.value()->initialize();
+        for (FMStand *stand : ForestManagementEngine::instance()->standList()) {
+            if (stand->stp() == stp)
+                stand->initialize();
         }
 
         return true;
@@ -807,26 +805,27 @@ void UnitObj::updateManagementPlan()
 
 QString UnitObj::harvestMode() const
 {
-    if (!mStand || mStand->unit()) return QString("invalid");
+    if (!mStand || !mStand->unit()) return QString("invalid");
     return mStand->unit()->harvestMode();
 }
 
 QString UnitObj::speciesComposition() const
 {
-    if (!mStand || mStand->unit()) return QString("invalid");
+    if (!mStand || !mStand->unit() || !mStand->unit()->agent() || !mStand->unit()->agent()->type())
+        return QString("invalid");
     int index = mStand->unit()->targetSpeciesIndex();
     return mStand->unit()->agent()->type()->speciesCompositionName(index);
 }
 
 double UnitObj::U() const
 {
-    if (!mStand || mStand->unit()) return 0.;
+    if (!mStand || !mStand->unit()) return 0.;
     return mStand->U();
 }
 
 QString UnitObj::thinningIntensity() const
 {
-    if (!mStand || mStand->unit()) return QString("invalid");
+    if (!mStand || !mStand->unit()) return QString("invalid");
     int t = mStand->unit()->thinningIntensity();
     return FomeScript::levelLabel(t);
 }
@@ -834,14 +833,14 @@ QString UnitObj::thinningIntensity() const
 double UnitObj::MAIChange() const
 {
     // todo
-    if (!mStand || mStand->unit()) return 0.;
+    if (!mStand || !mStand->unit()) return 0.;
 
     return mStand->unit()->annualIncrement();
 }
 
 double UnitObj::MAILevel() const
 {
-    if (!mStand || mStand->unit()) return 0.;
+    if (!mStand || !mStand->unit()) return 0.;
     return mStand->unit()->averageMAI();
 }
 
