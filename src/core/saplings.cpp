@@ -123,7 +123,7 @@ void Saplings::establishment(const ResourceUnit *ru, const LightProfile &profile
         Grid<float> &seedmap =  const_cast<Grid<float>& >(rus->species()->seedDispersal()->seedMap());
         constexpr int n_steps = cRUSize / SeedDispersal::cellSize();
         for (int iy=0;iy<n_steps;++iy) {
-            float *p = seedmap.ptr(iseedmap.x(), iseedmap.y());
+            float *p = seedmap.ptr(iseedmap.x(), iseedmap.y() + iy);
             for (int ix=0;ix<n_steps;++ix)
                 seeds += *p++;
         }

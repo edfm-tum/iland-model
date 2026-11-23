@@ -75,3 +75,38 @@ tests:
           FROM sapling
           WHERE year = 10
           ORDER BY rid, species
+
+  - id: external_seeds_north
+    description: >-
+      10-year northern-edge external seed dispersal regression test (LDD
+      disabled) where pice and pisy seeds land on rows iy=1..4 (y=120..200m) of
+      northern RUs 5..8 while row iy=0 (y=100..120m) has zero seeds. Catches
+      the Saplings::establishment() seedmap.ptr(iseedmap.x(), iseedmap.y()) bug
+      (missing + iy) that skips establishment whenever row 0 of an RU is empty.
+    project: ../fixtures/bgd_mini/project_external_seeds.xml
+    years: 10
+    check_determinism: true
+    params:
+      model.settings.seedDispersal.externalSeedBackgroundInput: ""
+      model.settings.seedDispersal.externalSeedSource: "n"
+      model.settings.seedDispersal.externalSeedSpecies: "pice,pisy"
+      model.settings.seedDispersal.externalSeedBuffer: "pice 1 pisy 3"
+      model.settings.seedDispersal.longDistanceDispersal.thresholdLDD: 1
+
+    assertions:
+      - name: northern_strip_seeds_establish_without_row0_seeds
+        query: |
+          SELECT
+            (SELECT COALESCE(SUM(cohort_count_ha), 0) FROM sapling WHERE year = 0) AS y0_cohorts,
+            COALESCE(SUM(CASE WHEN rid IN (5, 6, 7, 8) AND species = 'pice' THEN cohort_count_ha END), 0) AS north_pice_cohorts,
+            COALESCE(SUM(CASE WHEN rid IN (5, 6, 7, 8) AND species = 'pisy' THEN cohort_count_ha END), 0) AS north_pisy_cohorts,
+            COALESCE(SUM(CASE WHEN rid = 8 AND species IN ('pice', 'pisy') THEN cohort_count_ha END), 0) AS bare_ru8_cohorts,
+            COALESCE(SUM(CASE WHEN rid IN (1, 2, 3, 4) AND species IN ('pice', 'pisy') THEN cohort_count_ha END), 0) AS south_ext_cohorts
+          FROM sapling
+          WHERE year = 10
+        expect: >-
+          row['y0_cohorts'] == 0
+          and row['north_pice_cohorts'] > 0
+          and row['north_pisy_cohorts'] > 0
+          and row['bare_ru8_cohorts'] > 0
+          and row['south_ext_cohorts'] == 0
