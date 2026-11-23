@@ -294,7 +294,7 @@
         </dynamic>
         <tree>
             <enabled>true</enabled>
-            <filter>id=2158</filter>
+            <filter>ruindex=0</filter>
         </tree>
         <treeremoved>
             <enabled>false</enabled>

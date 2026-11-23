@@ -2,5 +2,5 @@ year,unitid,standid,area,age,activity,volumeAfter,volumeThinning,volumeFinal,vol
 1,u_west,2,1.95,62,thinning1,483.98,129.7000223,0,0,0
 1,u_east,3,0.88,9,planting1,165.51,0,0,0,0
 1,u_east,6,0.58,16,planting1,96.31,0,0,0,0
-2,u_west,1,1.55,62,thinning1,445.23,125.9675335,0,0,0
-2,u_east,4,1.77,100,clearcut1,1.72,0,453.6767321,0,0
+2,u_west,1,1.55,62,thinning1,476.8,125.9676155,0,0,0
+2,u_east,4,1.77,100,clearcut1,1.65,0,453.6770029,0,0

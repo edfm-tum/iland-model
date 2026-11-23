@@ -494,7 +494,7 @@
             <outbreakDurationMin>5</outbreakDurationMin>
             <outbreakDurationMax>6</outbreakDurationMax>
             <outbreakDurationMortalityFormula>polygon(t, 0.5,0, 1,1)</outbreakDurationMortalityFormula>
-            <initialInfestationProbability>0.002</initialInfestationProbability>
+            <initialInfestationProbability>0.05</initialInfestationProbability>
             <referenceClimate>
                 <tableName>climate_valley</tableName>
                 <seasonalPrecipSum>367, 631, 353, 280</seasonalPrecipSum>

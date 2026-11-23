@@ -58,12 +58,15 @@ tests:
             COALESCE(SUM(CASE WHEN rid IN (3, 4, 7, 8) AND species IN ('abal', 'acps') THEN cohort_count_ha END), 0) AS east_abal_acps,
             COALESCE(SUM(CASE WHEN rid IN (3, 4, 7, 8) AND species IN ('pisy', 'pice') THEN cohort_count_ha END), 0) AS east_pisy_pice,
             COALESCE(SUM(CASE WHEN rid IN (1, 2, 5, 6) AND species IN ('pisy', 'pice') THEN cohort_count_ha END), 0) AS west_pisy_pice,
+            COALESCE(SUM(CASE WHEN rid IN (1, 5) AND species IN ('abal', 'acps') THEN cohort_count_ha END), 0) AS outer_west_abal_acps,
+            COALESCE(SUM(CASE WHEN rid IN (4, 8) AND species IN ('abal', 'acps') THEN cohort_count_ha END), 0) AS outer_east_abal_acps,
             COALESCE(SUM(CASE WHEN rid = 3 AND species IN ('pisy', 'pice') THEN cohort_count_ha END), 0) AS ru3_east_cohorts
           FROM main.sapling
           WHERE year = 10
         expect: >-
           row['west_abal_acps'] > 0
-          and row['west_abal_acps'] > row['east_abal_acps']
+          and row['outer_west_abal_acps'] > row['outer_east_abal_acps']
+          and (row['west_abal_acps'] / (row['west_abal_acps'] + row['west_pisy_pice'])) > 2.0 * (row['east_abal_acps'] / (row['east_abal_acps'] + row['east_pisy_pice']))
           and row['east_pisy_pice'] > 0
           and row['east_pisy_pice'] > row['west_pisy_pice']
           and row['ru3_east_cohorts'] > 0

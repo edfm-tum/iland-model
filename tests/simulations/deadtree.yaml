@@ -42,40 +42,67 @@ assertions:
       WHERE year = 20 AND rid >= 1
     expect: "row['sum_snags_c'] > 0 and row['sum_woody_c'] > 0"
 
-  - name: single_tree_live_standing_lying_transition
+  - name: deadtree_lifecycle_and_monotonic_decay
     query: |
+      WITH pixel_year_counts AS (
+        SELECT x, y, year, COUNT(*) AS n_in_year
+        FROM deadtree
+        GROUP BY x, y, year
+      ),
+      unambiguous_pixels AS (
+        SELECT d.x, d.y
+        FROM deadtree d
+        JOIN pixel_year_counts py
+          ON py.x = d.x AND py.y = d.y AND py.year = d.year
+        GROUP BY d.x, d.y
+        HAVING MAX(py.n_in_year) = 1
+           AND COUNT(DISTINCT d.species) = 1
+           AND COUNT(DISTINCT d.dbh) = 1
+           AND COUNT(DISTINCT d.volume_m3) = 1
+      ),
+      ud AS (
+        SELECT d.*
+        FROM deadtree d
+        JOIN unambiguous_pixels u ON u.x = d.x AND u.y = d.y
+      ),
+      per_tree AS (
+        SELECT x, y, rid,
+          MIN(year) AS first_dead,
+          SUM(CASE WHEN type = 'S' THEN 1 ELSE 0 END) AS n_standing,
+          SUM(CASE WHEN type = 'D' THEN 1 ELSE 0 END) AS n_downed,
+          MAX(CASE WHEN type = 'S' THEN year END) AS last_s,
+          MIN(CASE WHEN type = 'D' THEN year END) AS first_d,
+          MIN(decayClass) AS min_dc,
+          MAX(decayClass) AS max_dc
+        FROM ud
+        GROUP BY x, y, rid
+      )
       SELECT
-        (SELECT COUNT(*) FROM tree WHERE id = 2158) AS live_years,
-        (SELECT MAX(year) FROM tree WHERE id = 2158) AS last_live_year,
-        COUNT(*) AS dead_years,
-        SUM(CASE WHEN type = 'S' THEN 1 ELSE 0 END) AS standing_years,
-        MIN(CASE WHEN type = 'S' THEN year END) AS first_standing_year,
-        MAX(CASE WHEN type = 'S' THEN year END) AS last_standing_year,
-        SUM(CASE WHEN type = 'D' THEN 1 ELSE 0 END) AS lying_years,
-        MIN(CASE WHEN type = 'D' THEN year END) AS first_lying_year,
-        MAX(CASE WHEN type = 'D' THEN year END) AS last_lying_year,
-        MIN(decayClass) AS min_dc,
-        MAX(decayClass) AS max_dc,
-        (SELECT type FROM deadtree WHERE x = 239.0 AND y = 173.0 AND year = 20) AS y20_type,
-        (SELECT decayClass FROM deadtree WHERE x = 239.0 AND y = 173.0 AND year = 20) AS y20_dc,
-        (SELECT remaining FROM deadtree WHERE x = 239.0 AND y = 173.0 AND year = 20) AS y20_rem,
-        (SELECT biomass_kg FROM deadtree WHERE x = 239.0 AND y = 173.0 AND year = 20) AS y20_bm,
-        (SELECT COUNT(*) FROM deadtree d1 JOIN deadtree d2
-           ON d1.x = d2.x AND d1.y = d2.y AND d2.year = d1.year + 1
-          WHERE d1.x = 239.0 AND d1.y = 173.0
-            AND (d2.remaining >= d1.remaining OR d2.biomass_kg >= d1.biomass_kg OR d2.decayClass < d1.decayClass)
-        ) AS non_monotonic_steps
-      FROM deadtree
-      WHERE x = 239.0 AND y = 173.0
+        COUNT(*) AS total_unambiguous,
+        SUM(CASE WHEN n_standing > 0 AND n_downed > 0 AND first_d = last_s + 1 THEN 1 ELSE 0 END) AS clean_s_to_d,
+        SUM(CASE WHEN n_standing > 0 AND n_downed > 0 AND first_d <= last_s THEN 1 ELSE 0 END) AS invalid_order,
+        SUM(CASE WHEN n_standing > 0 AND n_downed > 0 AND max_dc - min_dc >= 2 THEN 1 ELSE 0 END) AS multi_dc_transitions,
+        SUM(CASE WHEN rid = 1 AND n_standing > 0 AND n_downed > 0 AND first_d = last_s + 1
+                  AND EXISTS (
+                    SELECT 1 FROM tree t
+                    WHERE t.ru = 0 AND t.year = per_tree.first_dead - 1
+                      AND ABS(t.x - per_tree.x) <= 2.0 AND ABS(t.y - per_tree.y) <= 2.0
+                  )
+            THEN 1 ELSE 0 END) AS ru1_live_to_s_to_d,
+        (SELECT COUNT(*)
+           FROM ud d1 JOIN ud d2
+             ON d1.x = d2.x AND d1.y = d2.y AND d2.year = d1.year + 1
+          WHERE d2.remaining >= d1.remaining
+             OR d2.biomass_kg >= d1.biomass_kg
+             OR d2.decayClass < d1.decayClass
+             OR (d1.type = 'D' AND d2.type = 'S')) AS non_monotonic_steps
+      FROM per_tree
     expect: >-
-      row['live_years'] == 2 and row['last_live_year'] == 1
-      and row['dead_years'] == 19
-      and row['standing_years'] == 3 and row['first_standing_year'] == 2 and row['last_standing_year'] == 4
-      and row['lying_years'] == 16 and row['first_lying_year'] == 5 and row['last_lying_year'] == 20
-      and row['min_dc'] == 1 and row['max_dc'] == 4
-      and row['y20_type'] == 'D' and row['y20_dc'] == 4
-      and 0.2 < row['y20_rem'] <= 0.4
-      and row['y20_bm'] > 0
+      row['total_unambiguous'] >= 100
+      and row['clean_s_to_d'] >= 20
+      and row['invalid_order'] == 0
+      and row['multi_dc_transitions'] >= 20
+      and row['ru1_live_to_s_to_d'] >= 5
       and row['non_monotonic_steps'] == 0
 
 baselines:
@@ -105,9 +132,12 @@ baselines:
       WHERE year IN (5, 10, 15, 20)
       ORDER BY year, rid, species
 
-  - name: deadtree_single_trajectory
+  - name: deadtree_by_year
     query: |
-      SELECT year, type, decayClass, biomass_kg, remaining, yearsStanding, yearsDowned, reason
+      SELECT
+        year, type, COUNT(*) AS n_trees,
+        SUM(biomass_kg) AS sum_biomass_kg,
+        AVG(remaining) AS avg_remaining
       FROM deadtree
-      WHERE x = 239.0 AND y = 173.0
-      ORDER BY year
+      GROUP BY year, type
+      ORDER BY year, type

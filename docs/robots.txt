@@ -1,0 +1,21 @@
+User-agent: *
+
+# Avoid duplicate indexing of non-canonical doc versions (keep root "/" canonical)
+Disallow: /dev/
+Disallow: /latest/
+Disallow: /2.0/
+Disallow: /2.1/
+Disallow: /2.2/
+
+# Prevent bots from hitting the PHP download handler (protects download stats & bandwidth)
+Disallow: /get_iland/
+
+# Skip large binary archives (still allows PDFs like /downloads/iland-book.pdf)
+Disallow: /downloads/*.zip
+Disallow: /downloads/*.dmg
+Disallow: /downloads/*.AppImage
+
+# Skip Quarto's client-side search index JSON (browsers still load it fine)
+Disallow: /search.json
+
+Sitemap: https://iland-model.org/sitemap.xml
