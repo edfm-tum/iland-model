@@ -75,6 +75,7 @@
 #include <QtSql>
 #include <QJSEngine>
 #include <algorithm>
+#include <utility>
 #include "global.h"
 #include "helper.h"
 #include "xmlhelper.h"
@@ -300,7 +301,7 @@ const QList<const DebugList*> GlobalSettings::debugLists(const int ID, const Deb
 {
     QList<const DebugList*> result_list;
     if (ID==-1) {
-        foreach(const DebugList &list, mDebugLists)
+        for (const DebugList &list : std::as_const(mDebugLists))
             if (list.count()>2)  // contains data
                 if (int(dbg)==-1 || (list[1]).toInt() & int(dbg) ) // type fits or is -1 for all
                     result_list << &list;
@@ -415,7 +416,7 @@ QStringList GlobalSettings::debugDataTable(GlobalSettings::DebugOutputs type,
     for (int i=ddl.count()-1; i>=0; --i) {
         QString line;
         int c=0;
-        foreach(const QVariant &value, *ddl.at(i)) {
+        for (const QVariant &value : *ddl.at(i)) {
             if (c++)
                 line+=separator;
             line += value.toString();

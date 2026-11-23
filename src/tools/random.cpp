@@ -34,7 +34,7 @@
 */
 RandomIndex::RandomIndex(int aCount)
 {
-    mField=0;
+    mField=nullptr;
     mCount=aCount;
     if (mCount>0) {
         mField=new char[mCount];
@@ -185,7 +185,7 @@ void RandomWeighted::updateValues()
 
 RandomCustomPDF::RandomCustomPDF()
 {
-    mExpression=0;
+    mExpression=nullptr;
 }
 RandomCustomPDF::~RandomCustomPDF()
 {

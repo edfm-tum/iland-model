@@ -63,7 +63,7 @@ void modelToWorld(const Vector3D &From, Vector3D &To)
 
 GisGrid::GisGrid()
 {
-    mData=0;
+    mData=nullptr;
     mNRows=0; mNCols=0;
     mCellSize = 1; // default value (for line mode)
 }

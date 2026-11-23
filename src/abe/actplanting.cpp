@@ -19,6 +19,8 @@
 #include "abe_global.h"
 #include "actplanting.h"
 
+#include <utility>
+
 #include "fmstp.h"
 #include "fmstand.h"
 #include "fomescript.h"
@@ -211,7 +213,7 @@ QStringList ActPlanting::info()
 {
     QStringList lines = Activity::info();
 
-    foreach(const SPlantingItem &item, mItems) {
+    for (const SPlantingItem &item : std::as_const(mItems)) {
         lines << "-";
         lines << QString("species: %1").arg(item.species->id());
         lines << QString("fraction: %1").arg(item.fraction.toInt());

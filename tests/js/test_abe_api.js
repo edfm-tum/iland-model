@@ -22,6 +22,15 @@ let __patchExtCount = 0;
 let __patchStripCount = 0;
 let __plantingSapBefore = 0;
 let __plantingSapAfter = 0;
+const __runStandCalls = {};
+let __selectiveEvalOk = false;
+let __customSelEvalCalls = 0;
+
+function runStand(year) {
+  if (!__runStandCalls[year])
+    __runStandCalls[year] = [];
+  __runStandCalls[year].push(stand.id);
+}
 
 function onAfterCreate() {
   fmengine.standId = 1;
@@ -70,6 +79,26 @@ function onAfterCreate() {
       onExecute: function() {
         __execCalls++;
       }
+    },
+    selectiveThin: {
+      type: 'thinning',
+      thinning: 'selection',
+      schedule: { min: 1, opt: 1, max: 5, force: true },
+      N: 200,
+      speciesSelectivity: { piab: 0.5, fasy: 0.8, rest: 1.0 }
+    },
+    customSelThin: {
+      type: 'thinning',
+      thinning: 'custom',
+      schedule: { min: 1, opt: 1, max: 5, force: true },
+      targetVariable: 'basalarea',
+      targetRelative: true,
+      targetValue: 10,
+      classes: [40, 30, 30],
+      onEvaluate: function() {
+        __customSelEvalCalls++;
+        return { piab: 0.5, fasy: 0.8, rest: 1.0 };
+      }
     }
   };
   fmengine.addManagement(customStp, 'js_custom_stp');
@@ -82,6 +111,8 @@ function onAfterCreate() {
   const execBeforeRun = __execCalls;
   fmengine.runActivity(5, 'probeAct');
   __immediateExecDelta = __execCalls - execBeforeRun;
+  __selectiveEvalOk = fmengine.runActivityEvaluate(5, 'selectiveThin');
+  fmengine.runActivityEvaluate(5, 'customSelThin');
 
   // Direct planting injection via fmengine.runPlanting() on Stand 3
   const sapCheck = new SaplingList();
@@ -163,6 +194,17 @@ Test.add('Programmatic STP registration, activity execution, and runPlanting', f
   assert.gte(__execCalls, 1, 'probeAct onExecute total calls >= 1');
   assert.eq(__plantingSapBefore, 0, 'Stand 3 initially had no pisy saplings');
   assert.gt(__plantingSapAfter, 0, 'runPlanting established pisy saplings on Stand 3');
+  assert.eq(__selectiveEvalOk, true, 'selectiveThin with speciesSelectivity evaluated cleanly');
+  assert.gte(__customSelEvalCalls, 1, 'customSelThin returning speciesSelectivity object evaluated cleanly');
+});
+
+Test.add('Global runStand(year) callback invokes once per stand per year', function(assert) {
+  for (let y = 1; y <= 2; ++y) {
+    assert.ok(__runStandCalls[y] !== undefined, 'runStand invoked in year ' + y);
+    assert.eq(__runStandCalls[y].length, 6, 'year ' + y + ' visited all 6 stands');
+    const seen = __runStandCalls[y].slice().sort((a, b) => a - b);
+    assert.eq(seen.join(','), '1,2,3,4,5,6', 'year ' + y + ' visited stands 1..6');
+  }
 });
 
 Test.add('Embedded :/abe-lib/ABE-library.js resource loads in ilandc', function(assert) {

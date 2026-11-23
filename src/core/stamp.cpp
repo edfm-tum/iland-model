@@ -19,15 +19,16 @@
 
 #include "global.h"
 #include "stamp.h"
+#include <utility>
 #include "grid.h"
 #include "stampcontainer.h"
 #include "helper.h"
 
-const Grid<float> *Stamp::mDistanceGrid = 0;
+const Grid<float> *Stamp::mDistanceGrid = nullptr;
 
 Stamp::Stamp()
 {
-    m_data=0;
+    m_data=nullptr;
 }
 
 Stamp::~Stamp()
@@ -41,7 +42,7 @@ void Stamp::setup(const int size)
     int c=size*size;
     m_size=size;
     m_offset=0;
-    m_reader = 0;
+    m_reader = nullptr;
     m_crownArea=0.f;
     m_crownRadius=0.f;
     if (m_data)
@@ -81,7 +82,7 @@ void Stamp::loadFromFile(const QString &fileName)
 
     setup(lines.count());
     int l=0;
-    foreach(QString line, lines) {
+    for (const QString &line : std::as_const(lines)) {
         QStringList cols=line.split(";");
         if (cols.count() != lines.count())
             MSGRETURN("Stamp::loadFromFile: invalid count of rows/cols.");
@@ -122,7 +123,7 @@ Stamp *stampFromGrid(const FloatGrid& grid, const int width)
     int c = grid.sizeX(); // total size of input grid
     if (c%2==0 || width%2==0) {
         qDebug() << "both grid and width should be uneven!!! returning NULL.";
-        return NULL;
+        return nullptr;
     }
 
     if (width<=4) type = Stamp::est4x4;

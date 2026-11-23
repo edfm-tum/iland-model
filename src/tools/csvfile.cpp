@@ -18,6 +18,7 @@
 ********************************************************************************************/
 
 #include "csvfile.h"
+#include <utility>
 #include <QtCore>
 #include "helper.h"
 
@@ -170,8 +171,8 @@ QVariantList CSVFile::values(const int row) const
         qDebug() << "CSVFile::values: invalid row:" << row;
         return list;
     }
-    QStringList line = mRows[row].split(mSeparator);
-    foreach(QString item, line)
+    const QStringList line = mRows.at(row).split(mSeparator);
+    for (const QString &item : line)
         list.append(item);
     return list;
 }
@@ -360,7 +361,7 @@ void CSVFile::saveFile(const QString &fileName)
     QTextStream str(&file);
     if (mHasCaptions)
         str << mCaptions.join(mSeparator) << Qt::endl;
-    foreach(const QString s, mRows)
+    for (const QString &s : std::as_const(mRows))
         str << s << Qt::endl;
 }
 

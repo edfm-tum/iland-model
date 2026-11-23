@@ -18,6 +18,7 @@
 ********************************************************************************************/
 #include "abe_global.h"
 #include <QJSValueIterator>
+#include <utility>
 
 #include "activity.h"
 #include "fmstand.h"
@@ -245,7 +246,7 @@ void Events::clear()
 void Events::setup(QJSValue &js_value, QJSValue &this_object, QStringList event_names)
 {
     mInstance = this_object; //
-    foreach (QString event, event_names) {
+    for (const QString &event : std::as_const(event_names)) {
         QJSValue val = FMSTP::valueFromJs(js_value, event);
         if (val.isCallable()) {
             mEvents[event] = js_value; // save the event functions (and the name of the property that the function is assigned to)
@@ -292,8 +293,8 @@ bool Events::hasEvent(const QString &event) const
 QString Events::dump()
 {
     QString event_list = "Registered events: ";
-    foreach (QString event, mEvents.keys())
-        event_list.append(event).append(" ");
+    for (auto it = mEvents.cbegin(), end = mEvents.cend(); it != end; ++it)
+        event_list.append(it.key()).append(" ");
     return event_list;
 }
 
@@ -362,7 +363,7 @@ void DynamicExpression::setup(const QJSValue &js_value)
 {
     filter_type = ftInvalid;
     if (expr) delete expr;
-    expr=0;
+    expr=nullptr;
 
     if (js_value.isCallable()) {
         func = js_value;
@@ -395,7 +396,7 @@ bool DynamicExpression::evaluate(FMStand *stand) const
             FOMEWrapper wrapper(stand);
             double result;
             try {
-                result = expr->execute(0, &wrapper); // using execute, we're in strict mode, i.e. wrong variables are reported.
+                result = expr->execute(nullptr, &wrapper); // using execute, we're in strict mode, i.e. wrong variables are reported.
                 //result = expr->calculate(wrapper);
             } catch (IException &e) {
                 // throw a nicely formatted error message
@@ -465,7 +466,7 @@ Activity::~Activity()
 
 Activity *Activity::createActivity(const QString &type, FMSTP *stp)
 {
-    Activity *act = 0;
+    Activity *act = nullptr;
 
     if (type=="general")
         act = new ActGeneral(stp);

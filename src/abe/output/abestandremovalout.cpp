@@ -47,7 +47,7 @@ ABEStandRemovalOut::ABEStandRemovalOut()
 
 void ABEStandRemovalOut::exec()
 {
-    foreach(const FMStand *stand, ForestManagementEngine::instance()->standList()) {
+    for (const FMStand *stand : ForestManagementEngine::instance()->standList()) {
         if (stand->totalHarvest()>0. ||
             stand->disturbedTimber()>0. ||
             stand->lastExecution() == ForestManagementEngine::instance()->currentYear()) {

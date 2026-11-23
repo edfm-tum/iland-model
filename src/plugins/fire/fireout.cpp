@@ -25,7 +25,7 @@
 
 FireOut::FireOut()
 {
-    mFire = 0;
+    mFire = nullptr;
     setName("Fire RU/yr", "fire");
     setDescription("Fire event aggregates per fire event. "\
                    "The output contains a row for each (ignited) fire event. " \

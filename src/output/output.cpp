@@ -19,6 +19,7 @@
 
 #include "global.h"
 #include "output.h"
+#include <utility>
 #include <QtCore>
 #include <QtSql>
 #include "outputmanager.h"
@@ -120,7 +121,7 @@ void Output::openDatabase()
     QString insert="insert into " + mTableName + " (";
     QString values;
 
-    foreach(const OutputColumn &col, columns()) {
+    for (const OutputColumn &col : std::as_const(mColumns)) {
         switch(col.mDatatype) {
             case OutInteger: sql+=col.mName + " integer"; break;
             case OutDouble: sql+=col.mName + " real"; break;
@@ -170,7 +171,7 @@ void Output::openFile()
     // create header
     mFileStream.setDevice(&mOutputFile);
     QString line; bool first=true;
-    foreach(const OutputColumn &col, columns()) {
+    for (const OutputColumn &col : std::as_const(mColumns)) {
         if (first) {
             line = col.name();
             first = false;
@@ -248,7 +249,7 @@ void Output::flush()
         // reconstruct insert statement
         QString insert="insert into " + mTableName + " (";
         QString values;
-        foreach(const OutputColumn &col, columns()) {
+        for (const OutputColumn &col : std::as_const(mColumns)) {
             insert+=col.mName+",";
             values+="?,";
         }
@@ -530,7 +531,7 @@ QString Output::wikiFormat() const
     // Add columns table
     result += "| **caption** | **datatype** | **description** |\n";
     result += "| --- | --- | --- |\n";
-    foreach(const OutputColumn &col, mColumns) {
+    for (const OutputColumn &col : mColumns) {
         QString colDesc = col.description();
         colDesc.replace("''", "*");
         colDesc.replace("__", "**");

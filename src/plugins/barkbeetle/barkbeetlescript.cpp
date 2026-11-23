@@ -34,7 +34,7 @@
 
 BarkBeetleScript::BarkBeetleScript(QObject *)
 {
-    mBeetle = 0;
+    mBeetle = nullptr;
 }
 
 void BarkBeetleScript::test(QString value)

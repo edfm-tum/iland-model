@@ -19,6 +19,8 @@
 #include "global.h"
 #include "fomewrapper.h"
 
+#include <utility>
+
 #include "activity.h"
 #include "fmstand.h"
 #include "fmunit.h"
@@ -48,10 +50,10 @@ void FOMEWrapper::buildVarList()
 {
     allVarList.clear();
 
-    foreach(QString var, standVarList)
+    for (const QString &var : std::as_const(standVarList))
         allVarList.append(QString("stand__%1").arg(var));
 
-    foreach(QString var, siteVarList)
+    for (const QString &var : std::as_const(siteVarList))
         allVarList.append(QString("site__%1").arg(var));
 }
 

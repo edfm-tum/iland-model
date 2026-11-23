@@ -24,6 +24,7 @@
   */
 
 #include "modelcontroller.h"
+#include <utility>
 #include <QObject>
 
 #include "model.h"
@@ -49,14 +50,14 @@
 
 ModelController::ModelController()
 {
-    mModel = NULL;
+    mModel = nullptr;
     mPaused = false;
     mRunning = false;
     mHasError = false;
     mIsStartingUp = false;
     mIsBusy = false;
     mYearsToRun = 0;
-    mViewerWindow = 0;
+    mViewerWindow = nullptr;
     mDynamicOutputEnabled = false;
 }
 
@@ -82,7 +83,7 @@ QList<const Species*> ModelController::availableSpecies()
         SpeciesSet *set = mModel->speciesSet();
         if (!set)
             throw IException("there are 0 or more than one species sets.");
-        foreach (const Species *s, set->activeSpecies()) {
+        for (const Species *s : set->activeSpecies()) {
             list.append(s);
         }
     }
@@ -98,7 +99,7 @@ bool ModelController::canCreate()
 
 bool ModelController::canDestroy()
 {
-    return mModel != NULL;
+    return mModel != nullptr;
 }
 
 bool ModelController::canRun()
@@ -219,7 +220,7 @@ void ModelController::destroy()
     if (canDestroy()) {
         GlobalSettings::instance()->executeJSFunction("onBeforeDestroy");
         Model *m = mModel;
-        mModel = 0;
+        mModel = nullptr;
         delete m;
         GlobalSettings::instance()->setCurrentYear(0);
         qDebug() << "ModelController: Model destroyed.";
@@ -479,7 +480,7 @@ void ModelController::fetchDynamicOutput()
     QStringList line;
     Expression custom_expr;
     bool simple_expression;
-    foreach (QString field, mDynFieldList) {
+    for (const QString &field : std::as_const(mDynFieldList)) {
         if (field=="count" || field=="year")
             continue;
 // - removed this to get rid of QRegExp - not sure if it is still used?

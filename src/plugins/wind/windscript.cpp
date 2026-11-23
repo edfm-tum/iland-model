@@ -26,7 +26,7 @@
 WindScript::WindScript(QObject *parent) :
     QObject(parent)
 {
-    mModule = 0;
+    mModule = nullptr;
 }
 
 int WindScript::windEvent(double windspeed, double winddirection, int max_iteration, bool simulate, int iteration)

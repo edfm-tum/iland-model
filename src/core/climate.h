@@ -83,7 +83,7 @@ public:
     int daysOfYear() const; ///< returns number of days of current year.
     const ClimateDay *begin() const { return mBegin; } ///< STL-like (pointer)-iterator  to the first day of the current year
     const ClimateDay *end() const { return mEnd; } ///< STL-like pointer iterator to the day *after* last day of the current year
-    void toDate(const int yearday, int *rDay=0, int *rMonth=0, int *rYear=0) const; ///< decode "yearday" to the actual year, month, day if provided
+    void toDate(const int yearday, int *rDay=nullptr, int *rMonth=nullptr, int *rYear=nullptr) const; ///< decode "yearday" to the actual year, month, day if provided
     //
     double totalRadiation() const { return mAnnualRadiation; } ///< return radiation sum (MJ) of the whole year
     const double* precipitationMonth() const { return mPrecipitationMonth; }

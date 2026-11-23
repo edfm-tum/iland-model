@@ -33,7 +33,7 @@ class Expression;
 class StandLoader
 {
 public:
-    StandLoader(Model *model): mModel(model), mRandom(0), mCurrentMap(0), mInitHeightGrid(0), mHeightGridResponse(0) {}
+    StandLoader(Model *model): mModel(model), mRandom(nullptr), mCurrentMap(nullptr), mInitHeightGrid(nullptr), mHeightGridResponse(nullptr) {}
     ~StandLoader();
     /// define a stand grid externally
     void setMap(const MapGrid *map) { mCurrentMap = map; }
@@ -47,14 +47,14 @@ public:
      void processAfterInit();
 
     /// load a single tree file (picus or iland style). return number of trees loaded.
-    int loadPicusFile(const QString &fileName, ResourceUnit *ru=NULL, int stand_id=-1);
+    int loadPicusFile(const QString &fileName, ResourceUnit *ru=nullptr, int stand_id=-1);
     /// load a tree distribution based on dbh classes. return number of trees loaded.
-    int loadiLandFile(const QString &fileName, ResourceUnit *ru=NULL, int stand_id=0);
+    int loadiLandFile(const QString &fileName, ResourceUnit *ru=nullptr, int stand_id=0);
 
     /// worker function to load a file containing single trees
-    int loadSingleTreeList(QStringList content, ResourceUnit*ru_offset = NULL, int stand_id=-1, const QString &fileName="");
+    int loadSingleTreeList(QStringList content, ResourceUnit*ru_offset = nullptr, int stand_id=-1, const QString &fileName="");
     /// worker function to load a file containing rows with dbhclasses
-    int loadDistributionList(const QStringList &content, ResourceUnit *ru = NULL, int stand_id=0, const QString &fileName="");
+    int loadDistributionList(const QStringList &content, ResourceUnit *ru = nullptr, int stand_id=0, const QString &fileName="");
     // load regeneration in stands
     int loadSaplings(const QString &content, int stand_id, const QString &fileName=QString());
     // load regen in stand but consider also the light conditions on the ground
@@ -70,12 +70,12 @@ private:
         double density;
     };
     /// load tree initialization from a file. return number of trees loaded.
-    int loadInitFile(const QString &fileName, const QString &type, int stand_id=0, ResourceUnit *ru=NULL);
+    int loadInitFile(const QString &fileName, const QString &type, int stand_id=0, ResourceUnit *ru=nullptr);
     void executeiLandInit(ResourceUnit *ru); ///< shuffle tree positions
     void executeiLandInitStand(int stand_id); ///< shuffle tree positions
     void copyTrees(); ///< helper function to quickly fill up the landscape by copying trees
     void evaluateDebugTrees(); ///< set debug-flag for trees by evaluating the param-value expression "debug_tree"
-    int parseInitFile(const QStringList &content, const QString &fileName, ResourceUnit *ru=0); ///< creates a list of InitFileItems from the init files' content
+    int parseInitFile(const QStringList &content, const QString &fileName, ResourceUnit *ru=nullptr); ///< creates a list of InitFileItems from the init files' content
     Model *mModel;
     RandomCustomPDF *mRandom;
     QVector<InitFileItem> mInitItems;

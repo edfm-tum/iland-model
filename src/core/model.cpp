@@ -28,6 +28,7 @@
   */
 #include "global.h"
 #include "model.h"
+#include <utility>
 #include "sqlhelper.h"
 #include "version.h"
 
@@ -332,7 +333,7 @@ void Model::setupSpace()
                     *p = new_ru; // save in the RUmap grid
                 } else {
                     // resource unit grid is null
-                    if (*p != 0) {
+                    if (*p != nullptr) {
                         QString err_msg = QString("Setup of landscape: The resource unit " \
                                                   "with center point (%1/%2) is null (according to environment grid), " \
                                                   "but the stand grid seems to have valid stands there.\n" \
@@ -404,7 +405,7 @@ void Model::setupSpace()
 
         // list of "valid" resource units
         QList<ResourceUnit*> valid_rus;
-        foreach(ResourceUnit* ru, mRU)
+        for (ResourceUnit* ru : std::as_const(mRU))
             if (ru->id()!=-1)
                 valid_rus.append(ru);
 
@@ -623,7 +624,7 @@ void Model::loadProject()
 
     // (3.1) setup of regeneration
     if (settings().regenerationEnabled) {
-        foreach(SpeciesSet *ss, mSpeciesSets)
+        for (SpeciesSet *ss : std::as_const(mSpeciesSets))
             ss->setupRegeneration();
     }
     Saplings::setRecruitmentVariation(xml.valueDouble("model.settings.seedDispersal.recruitmentDimensionVariation",0.1));
@@ -860,13 +861,13 @@ void Model::beforeRun()
         if (logLevelDebug()) qDebug() << "attempting to load climate..." ;
         DebugTimer loadclim("load climate");
         int counter=0;
-        foreach(Climate *c, mClimates) {
+        for (Climate *c : std::as_const(mClimates)) {
             DebugTimer::checkResponsiveness(counter++, 10);
             if (!c->isSetup())
                 c->setup();
         }
         // load the first year of the climate database
-        foreach(Climate *c, mClimates) {
+        for (Climate *c : std::as_const(mClimates)) {
             c->nextYear();
             DebugTimer::checkResponsiveness(counter++, 10);
         }
@@ -970,7 +971,7 @@ void Model::runYear()
 
     // load the next year of the climate database (except for the first year - the first climate year is loaded immediately
     if (GlobalSettings::instance()->currentYear()>1) {
-        foreach(Climate *c, mClimates)
+        for (Climate *c : std::as_const(mClimates))
             c->nextYear();
     }
     // run microclimate
@@ -982,10 +983,10 @@ void Model::runYear()
     WaterCycle::resetPsiMin();
 
     // reset statistics
-    foreach(ResourceUnit *ru, mRU)
+    for (ResourceUnit *ru : std::as_const(mRU))
         ru->newYear();
 
-    foreach(SpeciesSet *set, mSpeciesSets)
+    for (SpeciesSet *set : std::as_const(mSpeciesSets))
         set->newYear();
 
     GlobalSettings::instance()->systemStatistics()->tClimate+=t_all.elapsed();
@@ -1026,7 +1027,7 @@ void Model::runYear()
         // seed dispersal
         setCurrentTask("Seed dispersal");
         DebugTimer tseed("Seed dispersal, establishment, sapling growth");
-        foreach(SpeciesSet *set, mSpeciesSets)
+        for (SpeciesSet *set : std::as_const(mSpeciesSets))
             set->seedDistribution(); // parallel execution for each species set
 
         GlobalSettings::instance()->systemStatistics()->tSeedDistribution+=tseed.elapsed();
@@ -1034,7 +1035,7 @@ void Model::runYear()
         // establishment
         Saplings::updateBrowsingPressure();
 
-        foreach(SpeciesSet *set, mSpeciesSets) {
+        for (SpeciesSet *set : std::as_const(mSpeciesSets)) {
             // the sapling seed maps are cleared before sapling growth (where sapling seed maps are filled)
             // the content of the seed maps is used in the *next* year
             set->clearSaplingSeedMap();
@@ -1104,7 +1105,7 @@ void Model::runYear()
 
     DebugTimer toutput("outputs");
     // calculate statistics
-    foreach(ResourceUnit *ru, mRU)
+    for (ResourceUnit *ru : std::as_const(mRU))
         ru->yearEnd();
 
     if (mABEManagement) {
@@ -1336,7 +1337,7 @@ void Model::grow()
     DebugTimer t("growTrees()");
     threadRunner.run(nc_grow); // actual growth of individual trees
 
-    foreach(ResourceUnit *ru, mRU) {
+    for (ResourceUnit *ru : std::as_const(mRU)) {
        ru->cleanTreeList();
        ru->afterGrow();
        //qDebug() << (b-n) << "trees died (of" << b << ").";
@@ -1373,7 +1374,7 @@ void Model::calculateStockableArea()
 {
 
     mTotalStockableArea = 0.;
-    foreach(ResourceUnit *ru, mRU) {
+    for (ResourceUnit *ru : std::as_const(mRU)) {
         // //
         //        if (ru->id()==-1) {
         //            ru->setStockableArea(0.);
@@ -1475,7 +1476,7 @@ void Model::initializeGrid()
 void Model::createStandStatistics()
 {
     calculateStockedArea();
-    foreach(ResourceUnit *ru, mRU) {
+    for (ResourceUnit *ru : std::as_const(mRU)) {
         ru->addTreeAgingForAllTrees();
         ru->createStandStatistics();
     }
@@ -1483,7 +1484,7 @@ void Model::createStandStatistics()
 
 void Model::cleanTreeLists(bool recalculate_stats)
 {
-    foreach(ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         if (ru->hasDiedTrees()) {
             ru->cleanTreeList();
             ru->recreateStandStatistics(recalculate_stats);

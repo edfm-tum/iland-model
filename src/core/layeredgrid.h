@@ -95,8 +95,8 @@ class LayeredGrid: public LayeredGridBase
 {
 public:
     LayeredGrid(const Grid<T>& grid) { mGrid = &grid; }
-    LayeredGrid() { mGrid = 0;  }
-    bool isValid() const { return mGrid != 0; }
+    LayeredGrid() { mGrid = nullptr;  }
+    bool isValid() const { return mGrid != nullptr; }
     QRectF cellRect(const QPoint &p) const { return mGrid->cellRect(p); }
     QRectF metricRect() const { return mGrid->metricRect(); }
     float cellsize() const { return mGrid->cellsize(); }

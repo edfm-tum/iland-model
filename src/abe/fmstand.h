@@ -36,7 +36,7 @@ class Patches; // forward
 
 struct SSpeciesStand
 {
-    SSpeciesStand(): species(0), basalArea(0.), relBasalArea(0.) {}
+    SSpeciesStand(): species(nullptr), basalArea(0.), relBasalArea(0.) {}
     const Species *species; ///< the ID of the species (ie a pointer)
     double basalArea; ///< basal area m2
     double relBasalArea; ///< fraction [0..1] fraction of species based on basal area.

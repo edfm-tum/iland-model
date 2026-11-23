@@ -462,7 +462,7 @@ void WaterCycle::resetPsiMin()
 {
     if (mEstPsi.isEmpty()) {
         // insert all possible values (RU-indices x phenology groups)
-        foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+        for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
             for (int pg=0;pg<ru->climate()->phenologyGroupCount();++pg) {
                 int key = ru->index()*100 + pg;
                 mEstPsi[key] = 0;

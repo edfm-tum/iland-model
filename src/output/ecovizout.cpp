@@ -33,7 +33,7 @@ void EcoVizOut::exec()
             return;
     int total_tree_count = 0;
     int total_cohort_count = 0;
-    foreach (const ResourceUnit *ru,  m->ruList()) {
+    for (const ResourceUnit *ru : m->ruList()) {
         total_tree_count += static_cast<int>(ru->statistics().count());
         total_cohort_count += ru->statistics().cohortCount();
     }
@@ -110,7 +110,7 @@ bool EcoVizOut::writePDBFile(QString fileName, int n_trees, int n_cohorts, int y
         stream << "          " << Qt::endl;
         n_cohorts = 0;
         Saplings *saplings = GlobalSettings::instance()->model()->saplings();
-        foreach(const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+        for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
             if (ru->id()==-1)
                 continue; // do not include if out of project area
 
@@ -275,7 +275,7 @@ bool EcoVizOut::writePDBBinaryFile(QString fileName, int n_trees, int n_cohorts,
     std::vector<cohortB> cohortBdata;
     n_cohorts = 0;
     // count saplings (this means to loop once over all the data....)
-    foreach(const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
         SaplingCell *s = ru->saplingCellArray();
@@ -300,7 +300,7 @@ bool EcoVizOut::writePDBBinaryFile(QString fileName, int n_trees, int n_cohorts,
     Saplings *saplings = GlobalSettings::instance()->model()->saplings();
     cohortB *cb = &cohortBdata[0];
     int n_filled = 0;
-    foreach(const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 

@@ -208,7 +208,7 @@ void MapGrid::createIndex()
     DebugTimer t3("MapGrid::createIndex: RU areas (alternative)");
     // alternative approach
     QHash<int, double> px_per_ru;
-    foreach (ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         px_per_ru.clear();
         // loop over each resource unit and count the stand Ids
         GridRunner<int> runner(mGrid, ru->boundingBox());
@@ -276,7 +276,7 @@ int MapGrid::loadTrees(const int id, QVector<QPair<Tree *, double> > &rList, con
     rList.clear();
     if (n_estimate>0)
         rList.reserve(n_estimate);
-    Expression *expression = 0;
+    Expression *expression = nullptr;
     TreeWrapper tw;
     if (!filter.isEmpty()) {
         expression = new Expression(filter, &tw);

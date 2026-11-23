@@ -24,6 +24,7 @@
 
 #include "global.h"
 #include "outputmanager.h"
+#include <utility>
 #include "debugtimer.h"
 #include <QtCore>
 #include <QtConcurrent>
@@ -140,7 +141,7 @@ void OutputManager::setup()
     QStringList output_names;
     XmlHelper &xml = const_cast<XmlHelper&>(GlobalSettings::instance()->settings());
     QString nodepath;
-    foreach(Output *o, mOutputs) {
+    for (Output *o : std::as_const(mOutputs)) {
         nodepath = QString("output.%1").arg(o->tableName());
         xml.setCurrentNode(nodepath);
         output_names.push_back(o->tableName());
@@ -168,7 +169,7 @@ void OutputManager::setup()
 
 Output *OutputManager::find(const QString& tableName)
 {
-    foreach(Output* p,mOutputs)
+    for (Output *p : std::as_const(mOutputs))
         if (p->tableName()==tableName)
             return p;
 
@@ -198,7 +199,7 @@ void OutputManager::executeParallel(const QStringList &tableNames)
     QList<Output*> parallel_list;
 
     // Separate serial and parallel outputs
-    foreach(const QString &name, tableNames) {
+    for (const QString &name : tableNames) {
         Output *p = find(name);
         if (!p || !p->isEnabled()) continue;
 
@@ -247,7 +248,7 @@ void OutputManager::save()
 void OutputManager::close()
 {
     qDebug() << "outputs closed";
-    foreach(Output *p, mOutputs)
+    for (Output *p : std::as_const(mOutputs))
         p->close();
     if (mThread->isRunning())
         mThread->stop();
@@ -312,7 +313,7 @@ bool OutputManager::execute(const QString& tableName)
 QString OutputManager::wikiFormat()
 {
     QString result;
-    foreach(const Output *o, mOutputs)
+    for (const Output *o : std::as_const(mOutputs))
         result+=o->wikiFormat() + "\n\n";
     return result;
 }

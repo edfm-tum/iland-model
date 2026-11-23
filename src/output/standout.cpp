@@ -74,7 +74,7 @@ void StandOut::exec()
     }
 
     RUWrapper ruwrapper;
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 
@@ -84,7 +84,7 @@ void StandOut::exec()
             if (!mRUFilter.calculate(ruwrapper))
                 continue;
         }
-        foreach(const ResourceUnitSpecies *rus, ru->ruSpecies()) {
+        for (const ResourceUnitSpecies *rus : ru->ruSpecies()) {
             const StandStatistics &stat = rus->constStatistics();
             if (stat.count()==0 && stat.cohortCount()==0)
                 continue;

@@ -313,7 +313,7 @@ double Scheduler::plannedHarvests(double &rFinal, double &rThinning)
 double Scheduler::scoreOf(const int stand_id) const
 {
     // lookup stand in scheduler list
-    SchedulerItem *item = 0;
+    SchedulerItem *item = nullptr;
     for (QList<SchedulerItem*>::const_iterator nit = mItems.constBegin(); nit!=mItems.constEnd(); ++nit)
         if ((*nit)->stand->id() == stand_id) {
             item = *nit;
@@ -502,7 +502,7 @@ Scheduler::SchedulerItem *Scheduler::item(const int stand_id) const
         if ((*nit)->stand->id() == stand_id) {
             return *nit;
         }
-    return 0;
+    return nullptr;
 }
 
 

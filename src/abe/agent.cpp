@@ -17,6 +17,7 @@
 **    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ********************************************************************************************/
 #include "agent.h"
+#include <utility>
 #include "agenttype.h"
 #include "scheduler.h"
 #include "forestmanagementengine.h"
@@ -70,7 +71,7 @@ void Agent::setup()
     QJSValue onSelect_handler = type()->jsObject().property("onSelect");
 
     const QMultiMap<FMUnit*, FMStand*> &stand_map = ForestManagementEngine::instance()->stands();
-    foreach (FMUnit *unit, mUnits) {
+    for (FMUnit *unit : std::as_const(mUnits)) {
         QMultiMap<FMUnit*, FMStand*>::const_iterator it = stand_map.constFind(unit);
         unit->setU(stp->rotationLengthOfType(2)); // medium
         unit->scheduler()->setEnabled(mSchedulerOptions.useScheduler);

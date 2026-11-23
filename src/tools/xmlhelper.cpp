@@ -184,7 +184,8 @@ bool XmlHelper::createNode(const QString &path)
         return false;
     QDomDocument doc = curNode.ownerDocument().isNull() ? mDoc : curNode.ownerDocument();
     QDomNode childBranch;
-    foreach (const QString &xmlPath, path.split('.', Qt::SkipEmptyParts)) {
+    const QStringList xmlPaths = path.split('.', Qt::SkipEmptyParts);
+    for (const QString &xmlPath : xmlPaths) {
         childBranch = curNode.firstChildElement(xmlPath);
         if (childBranch.isNull()) {
             curNode = curNode.appendChild(doc.createElement(xmlPath));
@@ -245,13 +246,13 @@ int XmlHelper::valueInt(const QString &path, const int defaultValue, bool do_war
 /// retreives node with given @p path and a element where isNull() is true if nothing is found.
 QDomElement XmlHelper::node(const QString &path) const
 {
-    QStringList elem = path.split('.', Qt::SkipEmptyParts);
+    const QStringList elem = path.split('.', Qt::SkipEmptyParts);
     QDomElement c;
     if (path.size()>0 && path.at(0) == '.')
         c = mCurrentTop;
     else
         c = mTopNode;
-    foreach (QString level, elem) {
+    for (QString level : elem) {
         if (level.indexOf('[')<0) {
             c = c.firstChildElement(level);
             if (c.isNull())

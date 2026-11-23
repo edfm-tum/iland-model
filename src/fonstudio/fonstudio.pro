@@ -51,5 +51,5 @@ HEADERS += mainwindow.h \
 
 FORMS += mainwindow.ui
 RESOURCES += res/fonstudio.qrc
-DEFINES += FONSTUDIO
+DEFINES += FONSTUDIO QT_NO_FOREACH
 win32: DEFINES += _USE_MATH_DEFINES

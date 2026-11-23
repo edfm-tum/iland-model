@@ -29,7 +29,7 @@ class Soil
 {
 public:
     // lifecycle
-    Soil(ResourceUnit *ru=0);
+    Soil(ResourceUnit *ru=nullptr);
     /// set initial pool contents
     void setInitialState(const CNPool &young_labile_kg_ha, const CNPool &young_refractory_kg_ha, const CNPair &SOM_kg_ha, double young_labile_aboveground_frac, double young_refractory_aboveground_frac);
 

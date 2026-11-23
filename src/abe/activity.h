@@ -75,7 +75,7 @@ public:
     /// setup events from the javascript object
     void setup(QJSValue &js_value, QJSValue &this_object, QStringList event_names);
     /// execute javascript event /if registered) in the context of the forest stand 'stand'.
-    QJSValue run(const QString event, FMStand *stand, QJSValueList *params=0);
+    QJSValue run(const QString event, FMStand *stand, QJSValueList *params=nullptr);
     /// returns true, if the event 'event' is available.
     bool hasEvent(const QString &event) const;
     QString dump(); ///< prints some debug info
@@ -87,7 +87,7 @@ private:
 /** DynamicExpression encapsulates an "expression" that can be either a iLand expression, a constant or a javascript function.
 */
 struct DynamicExpression {
-    DynamicExpression(): filter_type(ftInvalid), expr(0) {}
+    DynamicExpression(): filter_type(ftInvalid), expr(nullptr) {}
     ~DynamicExpression();
     void setup(const QJSValue &js_value);
     bool evaluate(FMStand *stand) const;
@@ -115,7 +115,7 @@ class Activity; //forward
 class ActivityFlags
 {
 public:
-    ActivityFlags(): mActivity(0), mFlags(0) {}
+    ActivityFlags(): mActivity(nullptr), mFlags(0) {}
     ActivityFlags(Activity *act): mActivity(act), mFlags(0) {}
     Activity *activity() const {return mActivity; }
 
@@ -217,7 +217,7 @@ protected:
     Schedule &schedule()  { return mSchedule; }
     Constraints &constraints()  { return mConstraints; }
     Events &events()  { return mEvents; }
-    ActivityFlags &standFlags(FMStand *stand=0);
+    ActivityFlags &standFlags(FMStand *stand=nullptr);
     ActivityFlags mBaseActivity; // base properties of the activity (that can be changed for each stand)
     static QStringList mAllowedProperties; // list of properties (e.g. 'schedule') that are parsed by the base activity
 private:

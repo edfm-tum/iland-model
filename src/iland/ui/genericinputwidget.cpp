@@ -1,4 +1,5 @@
 #include "genericinputwidget.h"
+#include <utility>
 #include "qboxlayout.h"
 #include "qcheckbox.h"
 #include "qlabel.h"
@@ -285,7 +286,7 @@ void GenericInputWidget::openCommentDialog(QStringList xmlPath)
     //Connect Comment Dialog accept button to reflect changes over all items
     connect(ui_comment, &DialogComment::commentBoxStatus, this, [this]{checkCommentButton();});
 
-    foreach (GenericInputWidget* mirroredWidget, mSetting->connectedWidgets) {
+    for (GenericInputWidget* mirroredWidget : std::as_const(mSetting->connectedWidgets)) {
         connect(ui_comment, &DialogComment::commentBoxStatus, mirroredWidget, [=]{mirroredWidget->checkCommentButton();});
         //connect(mirroredWidget, &GenericInputWidget::commentChanged, this, [this]{checkCommentButton();});
 

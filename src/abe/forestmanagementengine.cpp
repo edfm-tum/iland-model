@@ -20,6 +20,8 @@
 #include "abe_global.h"
 #include "globalsettings.h"
 
+#include <utility>
+
 
 #include "forestmanagementengine.h"
 #include "activity.h"
@@ -172,7 +174,7 @@ void ForestManagementEngine::finalizeRun()
     // empty the harvest counter; it will be filled again
     // during the (next) year.
 
-    foreach (FMStand *stand, mStands) {
+    for (FMStand *stand : std::as_const(mStands)) {
         stand->resetHarvestCounter();
     }
 
@@ -236,7 +238,8 @@ void ForestManagementEngine::runJavascript(bool after_processing)
     handler = scriptEngine()->globalObject().property("runStand");
     if (handler.isCallable()) {
         qCDebug(abe) << "running the 'runStand' javascript function for" << mStands.size() << "stands.";
-        foreach (FMStand *stand, mStands) {
+        for (qsizetype i = 0, n = mStands.size(); i < n; ++i) {
+            FMStand *stand = mStands.at(i);
             scriptBridge()->setExecutionContext(stand, true);
             handler.call(QJSValueList() << mCurrentYear);
         }
@@ -584,7 +587,7 @@ void ForestManagementEngine::setup()
     }
 
     // count the number of stands within each unit
-    foreach(FMUnit *unit, mUnits)
+    for (FMUnit *unit : std::as_const(mUnits))
         unit->setNumberOfStands( mUnitStandMap.count(unit) );
 
     // set up the stand grid (visualizations)...
@@ -630,7 +633,7 @@ void ForestManagementEngine::initialize()
     DebugTimer time_setup("ABE:setup");
 
     int counter = 0;
-    foreach (FMStand* stand, mStands) {
+    for (FMStand *stand : std::as_const(mStands)) {
         if (stand->stp()) {
 
             if (stand->U()==0.)
@@ -647,7 +650,7 @@ void ForestManagementEngine::initialize()
     }
 
     // now initialize the agents....
-    foreach(Agent *ag, mAgents) {
+    for (Agent *ag : std::as_const(mAgents)) {
         ag->setup();
         DebugTimer::checkResponsiveness();
         if (isCancel()) {
@@ -738,7 +741,7 @@ void ForestManagementEngine::run(int debug_year)
         }
         // reset salvage and disturbance (from *last* year) of each stand (after all activites are processed)
         // salvaged timber will be filled during disturbances, which run *after* run() and *before* yearEnd().
-        foreach (FMStand *stand, mStands) {
+        for (FMStand *stand : std::as_const(mStands)) {
             stand->resetDisturbanceSalvage();
         }
 
@@ -758,7 +761,7 @@ void ForestManagementEngine::yearEnd()
     // and collect on unit level all harvests that happened during (a) the execution of ABE, and (b) the salvaging operations
     const QMultiMap<FMUnit*, FMStand*> &stand_map = ForestManagementEngine::instance()->stands();
 
-    foreach (FMUnit *unit, mUnits) {
+    for (FMUnit *unit : std::as_const(mUnits)) {
         unit->resetHarvestCounter();
         // collect the harvests
         QMultiMap<FMUnit*, FMStand*>::const_iterator it = stand_map.constFind(unit);
@@ -770,7 +773,7 @@ void ForestManagementEngine::yearEnd()
 
     // sum up salvage occured during the *current* year (disturbances) -> salvage shows up in the unit outputs of the current year
     // the scheduler will use the sum of the current year in the scheduling of operations next year
-    foreach (FMStand *stand, mStands) {
+    for (FMStand *stand : std::as_const(mStands)) {
         if (stand->salvagedTimber()>0.) {
             const_cast<FMUnit*>(stand->unit())->scheduler()->addExtraHarvest(stand, stand->salvagedTimber(), Scheduler::Salvage);
         }
@@ -844,7 +847,7 @@ void ForestManagementEngine::test()
 //    }
 
     // dump all objects:
-    foreach(FMSTP *stp, mSTP)
+    for (FMSTP *stp : std::as_const(mSTP))
         qDebug() << stp->info();
 
     setup();
@@ -894,7 +897,7 @@ FMStand *ForestManagementEngine::stand(int stand_id) const
 QVariantList ForestManagementEngine::standIds() const
 {
     QVariantList standids;
-    foreach(FMStand *s, mStands)
+    for (FMStand *s : mStands)
         standids.push_back(s->id());
     return standids;
 }

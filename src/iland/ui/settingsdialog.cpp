@@ -1,5 +1,6 @@
 #include "settingsdialog.h"
 
+#include <utility>
 #include <QToolBar>
 #include <QBoxLayout>
 #include <QLabel>
@@ -69,7 +70,7 @@ void SettingsDialog::setFilterMode(int mode)
         for (auto &v : mKeys) {
             if (v->widget)
                 v->widget->setVisible(true);
-            foreach (GenericInputWidget* mirroredWidget, v->connectedWidgets) {
+            for (GenericInputWidget* mirroredWidget : std::as_const(v->connectedWidgets)) {
                 mirroredWidget->setVisible(true);
             }
         }
@@ -85,7 +86,7 @@ void SettingsDialog::setFilterMode(int mode)
             // all - also include "deprecated" flags
             if (v->widget)
                 v->widget->setVisible(v->visibility == "simple");
-            foreach (GenericInputWidget* mirroredWidget, v->connectedWidgets) {
+            for (GenericInputWidget* mirroredWidget : std::as_const(v->connectedWidgets)) {
                 mirroredWidget->setVisible(v->visibility == "simple");
                 }
             }
@@ -96,7 +97,7 @@ void SettingsDialog::setFilterMode(int mode)
 
             if (v->widget)
                 v->widget->setVisible(v->visibility != "all");
-            foreach (GenericInputWidget* mirroredWidget, v->connectedWidgets) {
+            for (GenericInputWidget* mirroredWidget : std::as_const(v->connectedWidgets)) {
                 mirroredWidget->setVisible(v->visibility != "all");
                 }
 
@@ -222,7 +223,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
 
         // In this loop the second level of the hierarchy is created
         // Definition of the stacks is the same as with the parents before
-        foreach (QString tab, mTabsOfSettingsList[i]) {
+        for (QString tab : std::as_const(mTabsOfSettingsList).at(i)) {
 
             QTreeWidgetItem* curSubItem = new QTreeWidgetItem(curItem);
             curSubItem->setText(0, tab);
@@ -413,7 +414,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
     SettingsItem* origItem;
 
     //Add mirrored items
-    foreach (QList mirroredItemProps, connectedElements) {
+    for (const auto &mirroredItemProps : std::as_const(connectedElements)) {
         original = mirroredItemProps[0];
         sibling = original + ".connected";
         curTabName = mirroredItemProps[1];
@@ -487,7 +488,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
     QRegularExpression reTab("\\btab[A-Z]\\w*");
     QList<QWidget *> stackList = mStackedWidget->findChildren<QWidget *>(reTab);
     //qDebug() << "Num Stacks: " << stackList.length();
-    foreach (QWidget *curStack, stackList) {
+    for (QWidget *curStack : std::as_const(stackList)) {
         //qDebug() << "Current Widget: " << curStack->objectName();
         labelSize = 0;
         // The label name is consistently set in genericInputWidget
@@ -495,7 +496,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
         QRegularExpression reLabel("\\w*_label");
         QList<QLabel *> labelList = curStack->findChildren<QLabel *>(reLabel);
 
-        foreach (QLabel *label, labelList) {
+        for (QLabel *label : std::as_const(labelList)) {
             curLabelSize = label->fontMetrics().boundingRect(label->text()).width();
 //                labelNameGui = label->objectName();
 
@@ -504,7 +505,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
                 maxLabel = label->objectName();
             }
         }
-        foreach (QLabel *label, labelList) {
+        for (QLabel *label : std::as_const(labelList)) {
             label->setMinimumWidth(labelSize + 2);
         }
     }
@@ -588,7 +589,7 @@ void SettingsDialog::setDialogLayout(QTreeWidget* treeWidget, QStackedWidget* mS
     QRegularExpression homeEdit ("^system\\.path\\.home(?:\\.connected)?$");
     QList homePathEditList = this->findChildren<QLineEdit *>(homeEdit);
 
-    foreach ( QLineEdit* homePathEdit, homePathEditList) {//  = this->findChild<QLineEdit *>("system.path.home");
+    for (QLineEdit* homePathEdit : std::as_const(homePathEditList)) {//  = this->findChild<QLineEdit *>("system.path.home");
         connect(homePathEdit, &QLineEdit::editingFinished, this, [=]{updateFilePaths(homePathEdit->text());});
     }
 
@@ -685,7 +686,7 @@ void SettingsDialog::readXMLValues()
             item->strValue = value;
             item->widget->setValue(value);
             item->widget->setComment(comment);
-            foreach (GenericInputWidget* mirroredWidget, item->connectedWidgets) {
+            for (GenericInputWidget* mirroredWidget : std::as_const(item->connectedWidgets)) {
                 mirroredWidget->checkCommentButton();
             }
         }

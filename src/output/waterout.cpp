@@ -86,7 +86,7 @@ void WaterOut::exec()
     WaterCycle::SLAIComponents total_laic;
     double swc_mean=0., swc_gs_mean=0.;
     double mfd=0., mtd=0., msd=0.;
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 

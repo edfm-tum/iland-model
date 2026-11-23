@@ -33,7 +33,7 @@ class ResourceUnit;
 class ResourceUnitSpecies
 {
 public:
-    ResourceUnitSpecies() : mSpecies(0), mRU(0) {}
+    ResourceUnitSpecies() : mSpecies(nullptr), mRU(nullptr) {}
     ~ResourceUnitSpecies();
     void setup(Species *species, ResourceUnit *ru);
 

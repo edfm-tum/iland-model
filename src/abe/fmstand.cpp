@@ -554,7 +554,7 @@ double FMStand::calculateMAI()
 
 double FMStand::basalArea(const QString &species_id) const
 {
-    foreach (const SSpeciesStand &sd, mSpeciesData)
+    for (const SSpeciesStand &sd : mSpeciesData)
         if (sd.species->id()==species_id)
             return sd.basalArea;
     return 0.;
@@ -562,7 +562,7 @@ double FMStand::basalArea(const QString &species_id) const
 
 double FMStand::relBasalArea(const QString &species_id) const
 {
-    foreach (const SSpeciesStand &sd, mSpeciesData)
+    for (const SSpeciesStand &sd : mSpeciesData)
         if (sd.species->id()==species_id)
             return sd.relBasalArea;
     return 0.;

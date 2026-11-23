@@ -25,6 +25,7 @@
 */
 #include "global.h"
 #include "climate.h"
+#include <utility>
 #include "model.h"
 #include "timeevents.h"
 #include "csvfile.h"
@@ -89,7 +90,7 @@ Climate::Climate()
 {
     mLoadYears = 1;
     mInvalidDay.dayOfMonth=mInvalidDay.month=mInvalidDay.year=-1;
-    mBegin = mEnd = 0;
+    mBegin = mEnd = nullptr;
     mIsSetup = false;
 }
 
@@ -145,10 +146,10 @@ void Climate::setup(bool do_log)
     if (mDoRandomSampling) {
         if (!list.isEmpty()) {
             QStringList strlist = list.split(QRegularExpression("\\W+"), Qt::SkipEmptyParts);
-            foreach(const QString &s,strlist)
+            for (const QString &s : std::as_const(strlist))
                 mRandomYearList.push_back(s.toInt());
             // check for validity
-            foreach(int year, mRandomYearList)
+            for (int year : std::as_const(mRandomYearList))
                 if (year < 0 || year>=mLoadYears)
                     throw IException(QString("Setup climate: invalid 'randomSamplingList'! \nYear numbers are 0-based and must to between 0 and batchYears-1 (check value of 'batchYears')!\n Tried to access: '%1', batchYears: '%2'").arg(year).arg(mLoadYears) );
         }

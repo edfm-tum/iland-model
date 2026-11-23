@@ -31,6 +31,7 @@ private slots:
     void soilValidationMassBalanceAndDisturbance();
     void timeEventsXmlAndJsExecution();
     void abeUnitObjAndSchedulerClearStand();
+    void containerIterationSafetyAndNoDetach();
 };
 
 #endif // TEST_CORE_ENTITIES_H

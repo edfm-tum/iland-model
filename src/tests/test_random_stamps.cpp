@@ -232,4 +232,6 @@ void TestRandomStamps::stampCreationAndContainerSerialization()
 
     scLoaded.invert();
     QCOMPARE((*scLoaded.stamp(20.0f, 16.0f))(0, 0), 0.75f);
+    const QString dumped = scLoaded.dump();
+    QVERIFY(dumped.contains(QStringLiteral("0.75")));
 }

@@ -279,7 +279,7 @@ Grid<double> *MicroclimateVisualizer::paintGrid(QString what, QStringList &names
 
     // fill the grid with the expected variable
 
-    foreach (ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         const Microclimate *clim = ru->microClimate();
         GridRunner<double> runner(mGrid, ru->boundingBox());
         int cell_index = 0;
@@ -329,7 +329,7 @@ Grid<double> *MicroclimateVisualizer::grid(QString what, int month)
 
     // fill the grid with the expected variable
 
-    foreach (ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         const Microclimate *clim = ru->microClimate();
         GridRunner<double> runner(grid, ru->boundingBox());
         int cell_index = 0;

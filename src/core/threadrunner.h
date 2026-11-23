@@ -216,9 +216,8 @@ void ThreadRunner::run(T *(*funcptr)(T *), const QVector<T *> &container, const 
     } else {
         // execute serialized in main thread
         mState = SingleThreaded;
-        T *element;
         long long counter = 0;
-        foreach(element, container) {
+        for (T *element : container) {
             (*funcptr)(element);
             DebugTimer::checkResponsiveness(counter++, 100);
         }
@@ -260,9 +259,8 @@ void ThreadRunner::run(void (Obj::*funcptr)(T*), Obj* obj, const QVector<T*>& co
     else {
         // execute serialized in main thread
         mState = SingleThreaded;
-        T* element;
         long long counter = 0;
-        foreach(element, container) {
+        for (T *element : container) {
             (obj->*funcptr)(element);
             DebugTimer::checkResponsiveness(counter++, 100);
         }

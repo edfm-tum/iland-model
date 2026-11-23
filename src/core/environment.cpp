@@ -19,6 +19,7 @@
 
 #include "global.h"
 #include "environment.h"
+#include <utility>
 #include "debugtimer.h"
 #include "helper.h"
 #include "csvfile.h"
@@ -35,11 +36,11 @@
 */
 Environment::Environment()
 {
-    mInfile = 0;
-    mGrid = 0;
+    mInfile = nullptr;
+    mGrid = nullptr;
     mGridMode = false;
-    mCurrentSpeciesSet = 0;
-    mCurrentClimate = 0;
+    mCurrentSpeciesSet = nullptr;
+    mCurrentClimate = nullptr;
     mCurrentID = 0;
 }
 Environment::~Environment()
@@ -114,7 +115,7 @@ bool Environment::loadFromString(const QStringList &source)
             QStringList speciesNames = mInfile->column(index);
             speciesNames.removeDuplicates();
             qDebug() << "creating species sets:" << speciesNames;
-            foreach (const QString &name, speciesNames) {
+            for (const QString &name : std::as_const(speciesNames)) {
                 xml.setNodeValue(speciesKey,name); // set xml value
                 // create species sets
                 SpeciesSet *set = new SpeciesSet();
@@ -139,10 +140,10 @@ bool Environment::loadFromString(const QStringList &source)
             if (logLevelDebug())
                 qDebug() << "creating climatae: " << climateNames;
             qDebug() << "Environment: climate: # of climate tables in environment file:" << climateNames.count();
-            foreach (QString name, climateNames) {
+            for (const QString &name : std::as_const(climateNames)) {
                 // create an entry in the list of created objects, but
                 // really create the climate only if required (see setPosition() )
-                mCreatedObjects[name]=(void*)0;
+                mCreatedObjects[name] = nullptr;
                 xml.setNodeValue(climateKey,name); // set xml value
             }
         } else {

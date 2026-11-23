@@ -254,13 +254,14 @@ bool ActThinning::evaluateCustom(FMStand *stand, SCustomThinning &custom)
         // expecting a list of probabilities....
         // create list if not present
         if (mSpeciesSelectivity.isEmpty()) {
-            foreach(const Species *s, GlobalSettings::instance()->model()->speciesSet()->activeSpecies())
+            for (const Species *s : GlobalSettings::instance()->model()->speciesSet()->activeSpecies())
                 mSpeciesSelectivity[s] = 1.;
         }
         // fetch from javascript
         double rest_val = eval_result.property(QStringLiteral("rest")).isNumber() ?  eval_result.property(QStringLiteral("rest")).toNumber() : 1.;
-        foreach(const Species *s, mSpeciesSelectivity.keys()) {
-            mSpeciesSelectivity[s] = limit( eval_result.property(s->id()).isNumber() ? eval_result.property(s->id()).toNumber() : rest_val, 0., 1.);
+        for (auto it = mSpeciesSelectivity.begin(), end = mSpeciesSelectivity.end(); it != end; ++it) {
+            const Species *s = it.key();
+            it.value() = limit( eval_result.property(s->id()).isNumber() ? eval_result.property(s->id()).toNumber() : rest_val, 0., 1.);
         }
         species_selective = true;
     }
@@ -992,7 +993,7 @@ bool ActThinning::populateSpeciesSelectivity(QJSValue value, double default_valu
 {
     // fill with all active species in the simulation (this list does not change)
     if (mSpeciesSelectivity.isEmpty()) {
-        foreach(const Species *s, GlobalSettings::instance()->model()->speciesSet()->activeSpecies())
+        for (const Species *s : GlobalSettings::instance()->model()->speciesSet()->activeSpecies())
             mSpeciesSelectivity[s] = default_value;
     }
     if (value.isUndefined() || value.isNull())
@@ -1000,8 +1001,9 @@ bool ActThinning::populateSpeciesSelectivity(QJSValue value, double default_valu
 
     // fetch from javascript object
     double rest_val = value.property(QStringLiteral("rest")).isNumber() ?  value.property(QStringLiteral("rest")).toNumber() : default_value;
-    foreach(const Species *s, mSpeciesSelectivity.keys()) {
-        mSpeciesSelectivity[s] = limit( value.property(s->id()).isNumber() ? value.property(s->id()).toNumber() : rest_val, 0., 1.);
+    for (auto it = mSpeciesSelectivity.begin(), end = mSpeciesSelectivity.end(); it != end; ++it) {
+        const Species *s = it.key();
+        it.value() = limit( value.property(s->id()).isNumber() ? value.property(s->id()).toNumber() : rest_val, 0., 1.);
     }
     return true;
 }

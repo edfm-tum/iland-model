@@ -28,7 +28,7 @@
 FireScript::FireScript(QObject *parent) :
     QObject(parent)
 {
-    mFire = 0;
+    mFire = nullptr;
 }
 
 double FireScript::ignite(double x, double y, double firesize, double windspeed, double winddirection)

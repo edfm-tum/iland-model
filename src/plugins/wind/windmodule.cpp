@@ -472,7 +472,7 @@ void WindModule::detectEdges(bool at_startup)
 }
 
 static QMutex wind_mt_counter;
-static WindModule *wind_module=0;
+static WindModule *wind_module=nullptr;
 static int impact_c;
 
 // multithreading enabled main function for fetch calculations
@@ -843,7 +843,7 @@ bool WindModule::windImpactOnPixel(const QPoint position, WindCell *cell)
     cell->height = 0.f;
     cell->edge = 0.f;
     cell->n_iteration = mCurrentIteration;
-    cell->tree = 0;
+    cell->tree = nullptr;
     cell->basalarea = 0.f; // no more trees on the pixel
     if (!mSimulationMode)
         cell->edge_age = 0; // ... and no edge

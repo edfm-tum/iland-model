@@ -18,6 +18,8 @@
 ********************************************************************************************/
 #include "customaggout.h"
 
+#include <utility>
+
 #include "debugtimer.h"
 #include "statdata.h"
 #include "model.h"
@@ -43,7 +45,7 @@ CustomAggOut::~CustomAggOut()
 void CustomAggOut::exec()
 {
     // run all enabled levels
-    foreach(Output *out, mLevels) {
+    for (Output *out : std::as_const(mLevels)) {
         if (out->isEnabled())
             out->exec();
     }
@@ -74,7 +76,7 @@ void CustomAggOut::setup()
 
 void CustomAggOut::setStandGrid(MapGrid *mapgrid)
 {
-    foreach (Output *l, mLevels)
+    for (Output *l : std::as_const(mLevels))
         dynamic_cast<CustomAggOutLevel*>(l)->setStandGrid(mapgrid);
 }
 
@@ -423,7 +425,7 @@ void CustomAggOutLevel::runSaplings()
     switch (mLevel) {
     case CustomAggOut::sLandscape: {
         // loop over all trees in the landsacpe
-        foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+        for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
             SaplingCell *s = ru->saplingCellArray();
             for (int px=0;px<cPxPerHectare;++px, ++s) {
                 int n_on_px = s->n_occupied();
@@ -439,7 +441,7 @@ void CustomAggOutLevel::runSaplings()
 
     case CustomAggOut::sRU: {
         // loop over all trees in the landsacpe
-        foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+        for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
             if (!mLevelFilter.isEmpty()) {
                 if (!mLevelFilter.calculateBool(ru->id()))
                     continue;
@@ -600,10 +602,10 @@ void CustomAggOutLevel::processSnag(const DeadTree *dt, const ResourceUnit *ru, 
 void CustomAggOutLevel::writeResults(QMap<QString, QVector<QVector<double> > > &data, const ResourceUnit *ru, int stand_id)
 {
 
-    foreach( QString species, data.keys()) {
-
+    for (auto it = data.begin(), end = data.end(); it != end; ++it) {
+        QString species = it.key();
         // data: field - trees
-        QVector<QVector<double> > &dat = data[species];
+        QVector<QVector<double> > &dat = it.value();
 
         writeFirstCols(species, ru, stand_id);
 

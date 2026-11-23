@@ -28,7 +28,7 @@
 Production3PG::Production3PG()
 {
     clear();
-    mResponse=0;
+    mResponse=nullptr;
     mEnvYear = 0.;
 
 }

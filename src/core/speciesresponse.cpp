@@ -44,8 +44,8 @@
 
 SpeciesResponse::SpeciesResponse()
 {
-    mSpecies=0;
-    mRu=0;
+    mSpecies=nullptr;
+    mRu=nullptr;
 }
 void SpeciesResponse::clear()
 {

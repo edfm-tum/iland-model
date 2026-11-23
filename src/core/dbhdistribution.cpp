@@ -18,6 +18,8 @@
 ********************************************************************************************/
 #include "dbhdistribution.h"
 
+#include <utility>
+
 #include "globalsettings.h"
 #include "model.h"
 #include "species.h"
@@ -85,7 +87,7 @@ void DBHDistribution::addStand(const int standId)
 
 void DBHDistribution::addResourceUnit(const ResourceUnit *ru)
 {
-    foreach(const Tree &t, ru->constTrees()) {
+    for (const Tree &t : ru->constTrees()) {
         addTree( &t );
     }
 }
@@ -109,7 +111,7 @@ void DBHDistribution::addStand(const int standId, const double area, QVector<Tre
     SStandInfo info;
     info.standId = standId;
     info.area = area;
-    foreach(Tree* t, tree_list) {
+    for (Tree* t : std::as_const(tree_list)) {
         addTree(t, vec);
         info.volume += t->volume();
         info.basalarea += t->basalArea();

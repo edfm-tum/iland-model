@@ -19,6 +19,8 @@
 #include "global.h"
 #include "standloader.h"
 
+#include <utility>
+
 
 #include "grid.h"
 #include "model.h"
@@ -70,7 +72,7 @@ void StandLoader::copyTrees()
     const QVector<Tree> &tocopy = mModel->ru()->trees();
     for (; p!=ruGrid.end(); ++p) {
         QRectF rect = (*p)->boundingBox();
-        foreach(const Tree& tree, tocopy) {
+        for (const Tree& tree : tocopy) {
             Tree &newtree = (*p)->newTree();
             newtree = tree; // copy tree data...
             newtree.setPosition(tree.position()+rect.topLeft());
@@ -130,7 +132,7 @@ void StandLoader::processInit()
 
     // call a single tree init for each resource unit
     if (copy_mode=="unit") {
-        foreach( const ResourceUnit *const_ru, g->model()->ruList()) {
+        for (const ResourceUnit *const_ru : g->model()->ruList()) {
             ResourceUnit *ru = const_cast<ResourceUnit*>(const_ru);
             // set environment
             g->model()->environment()->setPosition(ru->boundingBox().center());
@@ -165,7 +167,7 @@ void StandLoader::processInit()
                 file_name = map_file.value(i, ivalue).toString();
                 if (logLevelInfo()) qDebug() << "loading" << file_name << "for grid id" << key;
                 if (!file_name.isEmpty())
-                    loadInitFile(file_name, type, key, NULL);
+                    loadInitFile(file_name, type, key, nullptr);
             }
         }
         mInitHeightGrid = nullptr;
@@ -492,9 +494,9 @@ int StandLoader::parseInitFile(const QStringList &content, const QString &fileNa
 {
     if (!ru)
         ru = mModel->ru();
-    Q_ASSERT(ru!=0);
+    Q_ASSERT(ru!=nullptr);
     SpeciesSet *speciesSet = ru->speciesSet(); // of default RU
-    Q_ASSERT(speciesSet!=0);
+    Q_ASSERT(speciesSet!=nullptr);
 
     //DebugTimer t("StandLoader::loadiLandFile");
     CSVFile infile;
@@ -589,7 +591,7 @@ struct SInitPixel {
     ResourceUnit *resource_unit; // pointer to the resource unit the pixel belongs to
     double h_max; // predefined maximum height at given pixel (if available from LIDAR or so)
     bool locked; // pixel is dedicated to a single species
-    SInitPixel(): basal_area(0.), resource_unit(0), h_max(-1.), locked(false) {}
+    SInitPixel(): basal_area(0.), resource_unit(nullptr), h_max(-1.), locked(false) {}
 };
 
 bool sortInitPixelLessThan(const SInitPixel &s1, const SInitPixel &s2)
@@ -623,7 +625,7 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
     int key;
     double rand_val, rand_fraction;
     int total_count = 0;
-    foreach(const InitFileItem &item, mInitItems) {
+    for (const InitFileItem &item : std::as_const(mInitItems)) {
         rand_fraction = fabs(double(item.density));
         for (int i=0;i<item.count;i++) {
             // create trees
@@ -673,7 +675,7 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
         QPointF pixel_center = ru->boundingBox().topLeft() + QPointF((i/10)*10. + 5., (i%10)*10. + 5.);
         if (!mModel->heightGrid()->valueAt(pixel_center).isValid()) {
             // no trees on that pixel: let trees die
-            foreach(int tree_idx, trees) {
+            for (int tree_idx : std::as_const(trees)) {
                 ru->trees()[tree_idx].die();
             }
             continue;
@@ -682,7 +684,7 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
         bits = 0;
         index = -1;
         double r;
-        foreach(int tree_idx, trees) {
+        for (int tree_idx : std::as_const(trees)) {
             if (c>18) {
                 index = (index + 1)%25;
             } else {
@@ -738,7 +740,7 @@ void StandLoader::executeiLandInitStand(int stand_id)
     QList<SInitPixel> pixel_list; // working list of all 10m pixels
     pixel_list.reserve(indices.size());
 
-    foreach (int i, indices) {
+    for (int i : std::as_const(indices)) {
         SInitPixel p;
         p.pixelOffset = grid->grid().indexOf(i); // index in the 10m grid
         p.resource_unit = GlobalSettings::instance()->model()->ru( grid->grid().cellCenterPoint(p.pixelOffset));
@@ -763,8 +765,8 @@ void StandLoader::executeiLandInitStand(int stand_id)
     if (mInitHeightGrid && !mHeightGridResponse)
         throw IException("executeiLandInitStand: trying to initialize with height grid but without response function.");
 
-    Species *last_locked_species=0;
-    foreach(const InitFileItem &item, mInitItems) {
+    Species *last_locked_species=nullptr;
+    for (const InitFileItem &item : std::as_const(mInitItems)) {
         if (item.density>1.) {
             // special case with single-species-area
             if (total_count==0) {
@@ -782,7 +784,7 @@ void StandLoader::executeiLandInitStand(int stand_id)
             }
         } else {
             std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelLessThan);
-            last_locked_species=0;
+            last_locked_species=nullptr;
         }
         rand_fraction = item.density;
         int count = item.count * area_factor + 0.5; // round
@@ -842,7 +844,7 @@ void StandLoader::executeiLandInitStand(int stand_id)
                 pixel_list[key].locked = true;
 
             // resort list
-            if (last_locked_species==0 && ((total_count < 20 && i%2==0)
+            if (last_locked_species==nullptr && ((total_count < 20 && i%2==0)
                 || (total_count<100 && i%10==0 )
                 || (i%30==0)) ) {
                 std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelLessThan);
@@ -859,13 +861,13 @@ void StandLoader::executeiLandInitStand(int stand_id)
     QList<int> trees;
     QPoint tree_pos;
 
-    foreach(const SInitPixel &p, pixel_list) {
+    for (const SInitPixel &p : std::as_const(pixel_list)) {
         trees = tree_map.values(p.pixelOffset);
         c = trees.count();
         bits = 0;
         index = -1;
         double r;
-        foreach(int tree_idx, trees) {
+        for (int tree_idx : std::as_const(trees)) {
             if (c>18) {
                 index = (index + 1)%25;
             } else {

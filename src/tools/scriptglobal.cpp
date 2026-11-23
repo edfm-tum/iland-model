@@ -198,7 +198,7 @@ int ScriptGlobal::year() const
 }
 int ScriptGlobal::resourceUnitCount() const
 {
-    Q_ASSERT(mModel!=0);
+    Q_ASSERT(mModel!=nullptr);
     if (!mModel) return 0;
     return mModel->ruList().count();
 }
@@ -460,8 +460,8 @@ void MapGridWrapper::createStand(int stand_id, QString paint_function, bool wrap
 
 double MapGridWrapper::copyPolygonFromRect(QJSValue source, int id_in, int id, double destx, double desty, double x1, double y1, double x2, double y2)
 {
-    Grid<double> *dsrc=0;
-    const Grid<int> *isrc=0;
+    Grid<double> *dsrc=nullptr;
+    const Grid<int> *isrc=nullptr;
     QObject *o = source.toQObject();
     if (o && qobject_cast<ScriptGrid*>(o)) {
         dsrc = qobject_cast<ScriptGrid*>(o)->grid();

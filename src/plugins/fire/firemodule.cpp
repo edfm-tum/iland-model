@@ -20,6 +20,8 @@
 #include "firemodule.h"
 #include "firescript.h"
 
+#include <utility>
+
 #include "grid.h"
 #include "model.h"
 #include "modelcontroller.h"
@@ -875,7 +877,7 @@ bool FireModule::burnPixel(const QPoint &pos, FireRUData &ru_data)
     double sum_dbh = 0.;
     double sum_ba = 0.;
     double avg_dbh = 0.;
-    foreach (const Tree* t, trees) {
+    for (const Tree* t : std::as_const(trees)) {
         sum_dbh += t->dbh();
         sum_ba += t->basalArea();
     }
@@ -934,7 +936,7 @@ bool FireModule::burnPixel(const QPoint &pos, FireRUData &ru_data)
     int died = 0;
     double died_basal_area=0.;
     bool tree_is_psme;
-    foreach (Tree* t, trees) {
+    for (Tree* t : std::as_const(trees)) {
         // the mortality probability depends on the thickness of the bark:
         *mFormula_bt = t->barkThickness(); // cm
         *mFormula_ck = crown_kill_fraction; // fraction of crown that is killed (0..1)

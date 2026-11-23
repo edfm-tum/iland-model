@@ -136,7 +136,7 @@ void Tree::setup()
         throw IException(QString("Error: trying to set up a tree with invalid dimensions: dbh: %1 height: %2 id: %3 RU-index: %4").arg(mDbh).arg(mHeight).arg(mId).arg(mRU->index()));
     }
     // check stamp
-    Q_ASSERT_X(species()!=0, "Tree::setup()", "species is NULL");
+    Q_ASSERT_X(species()!=nullptr, "Tree::setup()", "species is NULL");
     mStamp = species()->stamp(mDbh, mHeight);
     if (!mStamp) {
         throw IException("Tree::setup() with invalid stamp!");
@@ -177,7 +177,7 @@ void Tree::applyLIP_orig()
 {
     if (!mStamp)
         return;
-    Q_ASSERT(mGrid!=0 && mStamp!=0 && mRU!=0);
+    Q_ASSERT(mGrid!=nullptr && mStamp!=nullptr && mRU!=nullptr);
     QPoint pos = mPositionIndex;
     int offset = mStamp->offset();
     pos-=QPoint(offset, offset);
@@ -343,7 +343,7 @@ void Tree::applyLIP_torus()
 {
     if (!mStamp)
         return;
-    Q_ASSERT(mGrid!=0 && mStamp!=0 && mRU!=0);
+    Q_ASSERT(mGrid!=nullptr && mStamp!=nullptr && mRU!=nullptr);
     int bufferOffset = mGrid->indexAt(QPointF(0.,0.)).x(); // offset of buffer
     QPoint pos = QPoint((mPositionIndex.x()-bufferOffset)%cPxPerRU  + bufferOffset,
                         (mPositionIndex.y()-bufferOffset)%cPxPerRU + bufferOffset); // offset within the ha

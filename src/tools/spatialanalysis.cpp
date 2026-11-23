@@ -419,7 +419,7 @@ double RumpleIndex::calculateSurfaceArea(const float *heights, const float cells
 /* *************************************************************************************** */
 void SpatialLayeredGrid::setup()
 {
-    addGrid("rumple", 0);
+    addGrid("rumple", nullptr);
 }
 
 void SpatialLayeredGrid::createGrid(const int grid_index)

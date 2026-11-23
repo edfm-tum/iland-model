@@ -33,6 +33,16 @@ tests:
     params:
       output.stand.enabled: false
       output.carbon.enabled: false
+      output.customagg.enabled: true
+      output.customagg.output0.enabled: true
+      output.customagg.output0.tablename: customagg_trees
+      output.customagg.output0.entity: tree
+      output.customagg.output0.level: landscape
+      output.customagg.output0.columns: "dbh.mean, height.mean"
+    assertions:
+      - name: customagg_trees_populated
+        query: "SELECT COUNT(*) AS n_rows, COUNT(DISTINCT species) AS n_species FROM customagg_trees"
+        expect: "row['n_rows'] >= 1 and row['n_species'] >= 2"
 
   - id: js_abe_api
     description: "ABE fmengine, StandObj, UnitObj, STPObj, Scheduler, Patches, programmatic STPs, runPlanting, and :/abe-lib/."

@@ -19,6 +19,7 @@
 
 #include "abe_global.h"
 #include "fmstp.h"
+#include <utility>
 #include "fmstand.h"
 #include "fomescript.h"
 #include "forestmanagementengine.h"
@@ -36,7 +37,7 @@ bool FMSTP::mVerbose = false;
 
 FMSTP::FMSTP()
 {
-    mSalvage = 0;
+    mSalvage = nullptr;
     mRotationLength[0] = 90.; // sensible defaults
     mRotationLength[1] = 100.;
     mRotationLength[2] = 110.;
@@ -52,7 +53,7 @@ Activity *FMSTP::activity(const QString &name) const
 {
     int idx = mActivityNames.indexOf(name);
     if (idx==-1)
-        return 0;
+        return nullptr;
     return mActivities[idx];
 }
 
@@ -146,7 +147,7 @@ bool FMSTP::signal(QString signalstr, FMStand *stand, QJSValue parameter)
 
 void FMSTP::evaluateDynamicExpressions(FMStand *stand)
 {
-    foreach(Activity *act, mActivities)
+    for (Activity *act : std::as_const(mActivities))
         act->evaluateDyanamicExpressions(stand);
 }
 
@@ -214,7 +215,7 @@ QString FMSTP::info()
     lines << " ***************************************";
     lines << " **************** Program dump for:" << name();
     lines << " ***************************************";
-    foreach(Activity *act, mActivities) {
+    for (Activity *act : std::as_const(mActivities)) {
         lines << "******* Activity *********";
         QString info =  act->info().join('\n');
         lines << info;
@@ -257,7 +258,7 @@ void FMSTP::clear()
     mEvents.clear();
     mActivityStand.clear();
     mActivityNames.clear();
-    mSalvage = 0;
+    mSalvage = nullptr;
     mOptions=QJSValue(0); // clear
     mName.clear();
 }

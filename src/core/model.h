@@ -103,7 +103,7 @@ public:
     double totalStockableArea() const { return mTotalStockableArea; } ///< total stockable area of the landscape (ha)
     ResourceUnit *ru() { return mRU.front(); }
     ResourceUnit *ru(QPointF coord); ///< ressource unit at given coordinates
-    ResourceUnit *ru(int index) { return (index>=0&&index<mRU.count())? mRU[index] : NULL; } ///< get resource unit by index
+    ResourceUnit *ru(int index) { return (index>=0&&index<mRU.count())? mRU[index] : nullptr; } ///< get resource unit by index
     ResourceUnit *ruById(int id) const; ///< find the resource unit with Id 'id' or return NULL
     /// ruList contains all simulated resource units (that are in the project area)
     const QList<ResourceUnit*> &ruList() const {return mRU; }
@@ -118,8 +118,8 @@ public:
     Modules *modules() const { return mModules; }
     const DEM *dem() const { return mDEM; }
     GrassCover *grassCover() const { return mGrassCover; }
-    SpeciesSet *speciesSet() const { if (mSpeciesSets.count()==1) return mSpeciesSets.first(); return NULL; }
-    const QList<Climate*> climates() const { return mClimates; }
+    SpeciesSet *speciesSet() const { if (mSpeciesSets.count()==1) return mSpeciesSets.first(); return nullptr; }
+    const QList<Climate*> &climates() const { return mClimates; }
     SVDStates *svdStates() const { return mSVDStates; }
 
     // global grids
@@ -222,8 +222,8 @@ class Tree;
 class AllTreeIterator
 {
 public:
-    AllTreeIterator(Model* model): mModel(model), mTreeEnd(0),mCurrent(0) {}
-    void reset() { mTreeEnd=0; mCurrent=0; }
+    AllTreeIterator(Model* model): mModel(model), mTreeEnd(nullptr),mCurrent(nullptr) {}
+    void reset() { mTreeEnd=nullptr; mCurrent=nullptr; }
     Tree *next();
     Tree *nextLiving();
     Tree *current() const;

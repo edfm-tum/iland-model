@@ -72,10 +72,10 @@ void LandscapeOut::exec()
     if (total_area==0.)
         return;
 
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
-        foreach(const ResourceUnitSpecies *rus, ru->ruSpecies()) {
+        for (const ResourceUnitSpecies *rus : ru->ruSpecies()) {
             const StandStatistics &stat = rus->constStatistics();
             if (stat.count()==0. && stat.cohortCount()==0 && stat.gwl()==0.) {
                 continue;

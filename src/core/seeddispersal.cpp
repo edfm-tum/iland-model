@@ -40,7 +40,7 @@
 
   */
 
-Grid<float> *SeedDispersal::mExternalSeedBaseMap = 0;
+Grid<float> *SeedDispersal::mExternalSeedBaseMap = nullptr;
 QHash<QString, QVector<double> > SeedDispersal::mExtSeedData;
 int SeedDispersal::mExtSeedSizeX = 0;
 int SeedDispersal::mExtSeedSizeY = 0;
@@ -84,7 +84,7 @@ void SeedDispersal::setup()
     mIndexFactor = int(cellSize()) / cPxSize; // ratio seed grid / lip-grid:
     if (logLevelInfo()) qDebug() << "Seed map setup. Species:"<< mSpecies->id() << "kernel-size: " << mSeedMap.sizeX() << "x" << mSeedMap.sizeY() << "pixels.";
 
-    if (mSpecies==0)
+    if (mSpecies==nullptr)
         throw IException("Setup of SeedDispersal: Species not defined.");
 
     if (fmod(GlobalSettings::instance()->settings().valueDouble("model.world.buffer",0),cellSize()) != 0.)
@@ -180,7 +180,7 @@ void SeedDispersal::setup()
 
 void SeedDispersal::setupExternalSeeds()
 {
-    mExternalSeedBaseMap = 0;
+    mExternalSeedBaseMap = nullptr;
 
     // background seed filter (e.g. to turn off background seeds after a number of initial years)
     QString filter = GlobalSettings::instance()->settings().value("model.settings.seedDispersal.seedBackgroundFilter");
@@ -338,7 +338,7 @@ void SeedDispersal::finalizeExternalSeeds()
 {
     if (mExternalSeedBaseMap)
         delete mExternalSeedBaseMap;
-    mExternalSeedBaseMap = 0;
+    mExternalSeedBaseMap = nullptr;
 }
 
 void SeedDispersal::prepareParallelization(const Grid<float> &example_seed_map)

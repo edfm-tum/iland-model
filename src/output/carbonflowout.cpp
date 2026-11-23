@@ -88,7 +88,7 @@ void CarbonFlowOut::exec()
     QVector<double> v(10, 0.); // 11 data values
     QVector<double>::iterator vit;
 
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
         if (!ru->soil() || !ru->snag()) {

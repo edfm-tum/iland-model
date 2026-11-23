@@ -179,7 +179,7 @@ private:
     double mAverageAging; ///< leaf-area weighted average aging f this species on this RU.
     float *mSaplingHeightMap; ///< pointer to array that holds max-height for each 2x2m pixel. Note: this information is not persistent
     struct RUSVDState {
-        RUSVDState(): localComposition(0), midDistanceComposition(0), disturbanceEvents(0) {}
+        RUSVDState(): localComposition(nullptr), midDistanceComposition(nullptr), disturbanceEvents(nullptr) {}
         ~RUSVDState() { if (localComposition) {delete localComposition; delete midDistanceComposition; delete disturbanceEvents; } }
         qint16 stateId; ///< the Id of the state the resource unit is in
         qint16 previousStateId; ///< the Id of the state the resource unit was previously in

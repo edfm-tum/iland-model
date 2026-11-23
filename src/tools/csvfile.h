@@ -31,7 +31,7 @@ class CSVFile : public QObject
     Q_PROPERTY(int colCount READ colCount)
     Q_PROPERTY(int rowCount READ rowCount)
 public:
-    Q_INVOKABLE CSVFile(QObject *parent=0);
+    Q_INVOKABLE CSVFile(QObject *parent=nullptr);
     Q_INVOKABLE CSVFile(const QString &fileName) {     mHasCaptions = true; mFlat = false; mFixedWidth=false; loadFile(fileName);} ///< ctor, load @p fileName.
     // actions
     bool openFile(const QString &fileName); ///< open file in streaming mode.

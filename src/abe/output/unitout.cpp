@@ -54,9 +54,8 @@ UnitOut::UnitOut()
 
 void UnitOut::exec()
 {
-    FMUnit *unit;
     double salvage_harvest, annual_target;
-    foreach(unit, ForestManagementEngine::instance()->mUnits) {
+    for (FMUnit *unit : ForestManagementEngine::instance()->units()) {
         *this << currentYear() << unit->id(); // keys
         *this << unit->area();
         *this << unit->mMeanAge;

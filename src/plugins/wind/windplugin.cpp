@@ -36,15 +36,15 @@ WindPlugin::WindPlugin()
 {
     qDebug() << "Wind plugin created";
     DBGMODE( qDebug("(Wind plugin in debug mode)"););
-    mWind = 0;
-    mWindOut = 0;
+    mWind = nullptr;
+    mWindOut = nullptr;
 }
 
 WindPlugin::~WindPlugin()
 {
     if (mWind)
         delete mWind;
-    mWind = 0;
+    mWind = nullptr;
     qDebug() << "wind plugin destroyed.";
 }
 

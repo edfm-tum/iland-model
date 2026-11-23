@@ -44,7 +44,7 @@ public slots:
     void saveStandInfo(QString filename);
 
 public:
-    Q_INVOKABLE DBHDistribution(QObject *parent=0);
+    Q_INVOKABLE DBHDistribution(QObject *parent=nullptr);
     ~DBHDistribution();
     static void addToScriptEngine(QJSEngine &engine);
 

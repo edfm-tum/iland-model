@@ -65,7 +65,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(QWidget *parent = 0);
+    MainWindow(QWidget *parent = nullptr);
     // logging
     static QPlainTextEdit* logSpace() { return mLogSpace; }
     static QTextStream* logStream() { return mLogStream;}

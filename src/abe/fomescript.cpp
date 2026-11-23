@@ -55,13 +55,13 @@ ActivityFlags ActivityObj::mEmptyFlags;
 FomeScript::FomeScript(QObject *parent) :
     QObject(parent)
 {
-    mStandObj = 0;
-    mUnitObj = 0;
-    mSimulationObj = 0;
-    mActivityObj = 0;
-    mSchedulerObj = 0;
-    mTrees = 0;
-    mStand = 0;
+    mStandObj = nullptr;
+    mUnitObj = nullptr;
+    mSimulationObj = nullptr;
+    mActivityObj = nullptr;
+    mSchedulerObj = nullptr;
+    mTrees = nullptr;
+    mStand = nullptr;
     mTree.setParent(this); // avoid JavaScriptOwnership
     mTreeValue = ForestManagementEngine::scriptEngine()->newQObject(&mTree);
 }
@@ -183,7 +183,7 @@ QString FomeScript::JStoString(QJSValue value)
 QStringList FomeScript::stpNames() const
 {
     QStringList names;
-    foreach (const FMSTP* stp, ForestManagementEngine::instance()->stps())
+    for (const FMSTP *stp : ForestManagementEngine::instance()->stps())
         names.push_back(stp->name());
     return names;
 
@@ -991,8 +991,8 @@ void STPObj::setFromStand(FMStand *stand)
         mSTP = stand->stp();
         mOptions = mSTP->JSoptions();
     } else {
-        mOptions = 0;
-        mSTP = 0;
+        mOptions = nullptr;
+        mSTP = nullptr;
     }
 }
 

@@ -2,6 +2,7 @@
 #include "qtablewidget.h"
 //#include "qlineedit.h"
 
+#include <utility>
 #include <QtXml>
 #include <QDomDocument>
 #include <QPlainTextEdit>
@@ -84,7 +85,7 @@ QString LinkXmlQt::readCommentXml(const QStringList& xmlPath)
 
         QDomElement curNode = curXml.documentElement();
         //QDomElement curNode = rootElement;
-        foreach (QString node, xmlPath) {
+        for (const QString &node : xmlPath) {
             curNode = curNode.firstChildElement(node);
         }
         QStringList commentListed;
@@ -139,7 +140,7 @@ void LinkXmlQt::writeCommentXml(const QString& comment,
 
     QDomElement rootElement = mLoadedXml.documentElement();
     QDomElement curNode = rootElement;
-    foreach (QString node, xmlPath) {
+    for (const QString &node : std::as_const(xmlPath)) {
         curNode = curNode.firstChildElement(node);
     }
     //If Qt::SkipEmptyParts is set no empty lines are included as (empty) comments
@@ -169,7 +170,7 @@ void LinkXmlQt::setComment(QDomNode& curNode, QStringList& commentSplittedLines)
     QDomDocument curXml = curNode.ownerDocument();
     // loop through lines in comments window and successively add comments
     // to xml document
-    foreach(QString comment, commentSplittedLines) {
+    for (const QString &comment : std::as_const(commentSplittedLines)) {
         QDomNode newComment = curXml.createComment(comment);
         QDomNode curParentNode = curNode.parentNode();
         curParentNode.insertBefore(newComment, curNode);
@@ -186,7 +187,7 @@ QString LinkXmlQt::readXmlValue(QString key)
     QDomElement rootElement = curXml.documentElement();
     QStringList xmlPath = key.split(".");
     QDomElement curNode = rootElement;
-    foreach (QString node, xmlPath) {
+    for (const QString &node : std::as_const(xmlPath)) {
         curNode = curNode.firstChildElement(node);
         //qDebug() << "Current node: " << curNode.nodeName();
     }
@@ -226,14 +227,14 @@ void LinkXmlQt::readValuesXml(QStackedWidget* stackedWidget) {
         QList<QTableWidget *> tableList = stackedWidget->findChildren<QTableWidget *>();
 
         // Loop through widgets, which aren't tables
-        foreach (QWidget* curWidget, widgetElements) {
+        for (QWidget* curWidget : std::as_const(widgetElements)) {
             //qDebug() << "Aktuelles Widget: " << curWidget->objectName();
             // Objectname of widget corresponds to path in xml tree
             QStringList xmlPath = curWidget->objectName().split(".");
 
             // Traverse tree along node names
             curNode = rootElement;
-            foreach (QString node, xmlPath) {
+            for (const QString &node : std::as_const(xmlPath)) {
                 curNode = curNode.firstChildElement(node);
                 //qDebug() << "Current node: " << curNode.nodeName();
             }
@@ -294,7 +295,7 @@ void LinkXmlQt::checkXmlNodes(QString key) {
         QStringList xmlPath = key.split(".");
         bool inputElement = xmlPath.contains("connected") ? false: true;
 
-        foreach (QString node, xmlPath) {
+        for (const QString &node : std::as_const(xmlPath)) {
             curNode = curNode.firstChildElement(node);
             //qDebug() << "Current node: " << curNode.nodeName();
         }
@@ -337,7 +338,7 @@ void LinkXmlQt::writeValuesXml(QStackedWidget* stackedWidget) {
 
         QList<QWidget *> widgetElements = stackedWidget->findChildren<QWidget *>();
 
-        foreach (QWidget* curWidget, widgetElements) {
+        for (QWidget* curWidget : std::as_const(widgetElements)) {
             //qDebug() << "Aktuelles Widget: " << curWidget->objectName();
             QString widgetName = curWidget->objectName();
             QStringList xmlPath = widgetName.split(".");
@@ -363,7 +364,7 @@ void LinkXmlQt::writeValuesXml(QStackedWidget* stackedWidget) {
 
             curNode = rootElement;
 
-            foreach (QString node, xmlPath) {
+            for (const QString &node : std::as_const(xmlPath)) {
                 curNode = curNode.firstChildElement(node);
                 //qDebug() << "Current node: " << curNode.nodeName();
             }
@@ -446,7 +447,7 @@ void LinkXmlQt::createXML(const QStringList& metaKeys,
     QDomProcessingInstruction header = newXml.createProcessingInstruction("xml", "version=\"1.0\" encoding=\"utf-8\"");
     newXml.appendChild(header);
 
-    foreach (QString comment, initCommentList) {
+    for (const QString &comment : std::as_const(initCommentList)) {
         newXml.appendChild(newXml.createComment(comment));
     }
 
@@ -455,7 +456,7 @@ void LinkXmlQt::createXML(const QStringList& metaKeys,
     QStringList xmlPath;
     QDomNode childBranch, curNode;
 
-    foreach (QString element, metaKeys) {
+    for (const QString &element : std::as_const(metaKeys)) {
         if (element != "gui.layout") {
             xmlPath = element.split(".");
             curNode = root;
@@ -488,7 +489,7 @@ void LinkXmlQt::setTempHomePath(QString homePath)
 
         QStringList homePathXml = {"system", "path", "home"};
 
-        foreach (QString node, homePathXml) {
+        for (const QString &node : std::as_const(homePathXml)) {
             curNode = curNode.firstChildElement(node);
         }
         homePath = curNode.firstChild().toText().data();

@@ -39,7 +39,7 @@ class SpatialAnalysis: public QObject
     Q_PROPERTY(QList<int> patchsizes READ patchsizes)
 
 public:
-    Q_INVOKABLE SpatialAnalysis(QObject *parent=0): QObject(parent), mRumple(0) {}
+    Q_INVOKABLE SpatialAnalysis(QObject *parent=nullptr): QObject(parent), mRumple(nullptr) {}
     ~SpatialAnalysis();
     static void addToScriptEngine();
 
@@ -113,7 +113,7 @@ public:
                                                                   rMax=qMax(rMax, value(i,index));}}
 
 private:
-    inline void checkGrid(const int grid_index) const { if (mGrids[grid_index]==0) const_cast<SpatialLayeredGrid*>(this)->createGrid(grid_index); } ///< helper function that checks if grids are to be created
+    inline void checkGrid(const int grid_index) const { if (mGrids[grid_index]==nullptr) const_cast<SpatialLayeredGrid*>(this)->createGrid(grid_index); } ///< helper function that checks if grids are to be created
     void createGrid(const int grid_index); ///< create (if necessary) the actual grid
     QStringList mGridNames; ///< the list of grid names
     QVector<FloatGrid*> mGrids; ///< the grid

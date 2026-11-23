@@ -108,7 +108,7 @@ void Snag::setupThresholds(const double lower, const double upper, const double 
 
 Snag::Snag()
 {
-    mRU = 0;
+    mRU = nullptr;
     CNPair::setCFraction(biomassCFraction);
 }
 

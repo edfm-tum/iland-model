@@ -32,7 +32,7 @@ class FMStand;
 class FOMEWrapper: public ExpressionWrapper
 {
 public:
-    FOMEWrapper(): mStand(0)  {}
+    FOMEWrapper(): mStand(nullptr)  {}
     FOMEWrapper(const FMStand *stand):  mStand(stand) {}
     virtual const QStringList getVariablesList();
     virtual double value(const int variableIndex);

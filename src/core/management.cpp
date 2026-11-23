@@ -19,6 +19,7 @@
 
 #include "global.h"
 #include "management.h"
+#include <utility>
 #include "helper.h"
 #include "model.h"
 #include "resourceunit.h"
@@ -364,7 +365,7 @@ QJSValue Management::treeObject(int index)
 int Management::filterIdList(QVariantList idList)
 {
     QVector<int> ids;
-    foreach(const QVariant &v, idList)
+    for (const QVariant &v : std::as_const(idList))
         if (!v.isNull())
             ids << v.toInt();
 //    QHash<int, int> ids;

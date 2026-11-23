@@ -20,6 +20,7 @@
 #include <QtCore>
 #include <QtSql>
 #include <QVector>
+#include <utility>
 #include "global.h"
 #include "globalsettings.h"
 #include "xmlhelper.h"
@@ -38,7 +39,7 @@
 
 SpeciesSet::SpeciesSet()
 {
-    mSetupQuery = 0;
+    mSetupQuery = nullptr;
 }
 
 SpeciesSet::~SpeciesSet()
@@ -55,7 +56,7 @@ void SpeciesSet::clear()
 
 const Species *SpeciesSet::species(const int &index)
 {
-    foreach(Species *s, mSpecies)
+    for (Species *s : std::as_const(mSpecies))
         if (s->index() == index)
             return s;
     return nullptr;
@@ -115,10 +116,10 @@ int SpeciesSet::setup()
     } // while query.next()
     qDebug() << "loaded" << mSpecies.count() << "active species:";
     qDebug() << "index, id, name";
-    foreach(const Species *s, mActiveSpecies)
+    for (const Species *s : std::as_const(mActiveSpecies))
         qDebug() << s->index() << s->id() << s->name();
 
-    mSetupQuery = 0;
+    mSetupQuery = nullptr;
 
     // setup nitrogen response
     XmlHelper resp(xml.node("model.species.nitrogenResponseClasses"));
@@ -165,7 +166,7 @@ void SpeciesSet::setupRegeneration()
 {
     SeedDispersal::setupExternalSeeds();
     SeedDispersal *sd_example=nullptr;
-    foreach(Species *s, mActiveSpecies) {
+    for (Species *s : std::as_const(mActiveSpecies)) {
         SeedDispersal *sd = new SeedDispersal(s);
         sd->setup(); // setup memory for the seed map (grid)
         s->setSeedDispersal(sd); // establish the link between species and the map
@@ -220,7 +221,7 @@ void SpeciesSet::seedDistribution(QString filter_species)
 
 void SpeciesSet::clearSaplingSeedMap()
 {
-    foreach(Species *s, mActiveSpecies) {
+    for (Species *s : std::as_const(mActiveSpecies)) {
         if (s->seedDispersal())
             s->seedDispersal()->clearSaplingMap();
     }
@@ -233,7 +234,7 @@ void SpeciesSet::newYear()
 {
     if (!GlobalSettings::instance()->model()->settings().regenerationEnabled)
         return;
-    foreach(Species *s, mActiveSpecies) {
+    for (Species *s : std::as_const(mActiveSpecies)) {
         s->newYear();
     }
 }
@@ -274,7 +275,7 @@ void SpeciesSet::createRandomSpeciesOrder()
     for (int i=0;i<mNRandomSets;++i) {
         QList<int> samples;
         // fill list
-        foreach (const Species* s, mActiveSpecies)
+        for (const Species *s : std::as_const(mActiveSpecies))
             samples.push_back(s->index());
         // sample and reduce list
         while (!samples.isEmpty()) {

@@ -30,7 +30,7 @@ SOURCES       = \
 TARGET        = $$qtLibraryTarget(iland_fire)
 DESTDIR       = ../../plugins
 
-DEFINES += NO_DEBUG_MSGS
+DEFINES += NO_DEBUG_MSGS QT_NO_FOREACH
 
 
 

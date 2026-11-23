@@ -81,7 +81,7 @@ linux-icc*: {
     QMAKE_CXXFLAGS += -O3
 }
 
-DEFINES += NO_DEBUG_MSGS
+DEFINES += NO_DEBUG_MSGS QT_NO_FOREACH
 
 # --- Version & Build Info Generation ---
 GIT_DIR = $$PWD

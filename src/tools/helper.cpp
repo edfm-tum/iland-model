@@ -18,6 +18,7 @@
 ********************************************************************************************/
 
 #include "helper.h"
+#include <utility>
 #include "debugtimer.h"
 #include <QtCore>
 #if defined ILAND_GUI || defined FONSTUDIO
@@ -210,7 +211,7 @@ void UpdateState::invalidate(bool self)
 {
     if (self)
         mVal++;
-    foreach (UpdateState *s, mChilds)
+    for (UpdateState *s : std::as_const(mChilds))
         s->invalidate(true);
 }
 

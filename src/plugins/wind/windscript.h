@@ -29,7 +29,7 @@ class WindScript : public QObject
 {
     Q_OBJECT
 public:
-    explicit WindScript(QObject *parent = 0);
+    explicit WindScript(QObject *parent = nullptr);
     void setModule(WindModule *module) { mModule = module; }
 signals:
     

@@ -35,7 +35,7 @@ class Environment
 public:
     Environment();
     ~Environment();
-    bool isSetup() const { return mInfile!=0; }
+    bool isSetup() const { return mInfile!=nullptr; }
     /// switch to 'grid-mode': load the grid provided by @p grid_file_name
     bool setGridMode(const QString &grid_file_name);
     // setup

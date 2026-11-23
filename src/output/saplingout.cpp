@@ -61,7 +61,7 @@ void SaplingOut::exec()
 
 
     double avg_dbh, avg_height, avg_age;
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 
@@ -72,7 +72,7 @@ void SaplingOut::exec()
                 continue;
         }
 
-        foreach(const ResourceUnitSpecies *rus, ru->ruSpecies()) {
+        for (const ResourceUnitSpecies *rus : ru->ruSpecies()) {
             const StandStatistics &stat = rus->constStatistics();
             const SaplingStat &sap = const_cast<ResourceUnitSpecies*>(rus)->saplingStat();
 
@@ -116,7 +116,7 @@ void SaplingDetailsOut::exec()
     if (!GlobalSettings::instance()->model()->saplings())
         return;
 
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 

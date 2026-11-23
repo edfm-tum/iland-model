@@ -49,7 +49,7 @@ void ThreadRunner::setup(const QList<ResourceUnit*> &resourceUnitList)
 {
     mMap1.clear(); mMap2.clear();
     bool map_to_list1=true;
-    foreach(ResourceUnit *unit, resourceUnitList) {
+    for (ResourceUnit *unit : resourceUnitList) {
         if (map_to_list1)
             mMap1.append(unit);
         else
@@ -71,14 +71,13 @@ void ThreadRunner::run(void (*funcptr)(ResourceUnit *), const bool forceSingleTh
     } else {
         // execute serialized in main thread
         mState = SingleThreaded;
-        ResourceUnit *unit;
         long long counter = 0;
-        foreach(unit, mMap1) {
+        for (ResourceUnit *unit : mMap1) {
             (*funcptr)(unit);
             DebugTimer::checkResponsiveness(counter++, 100);
         }
 
-        foreach(unit, mMap2) {
+        for (ResourceUnit *unit : mMap2) {
             (*funcptr)(unit);
             DebugTimer::checkResponsiveness(counter++, 100);
         }
@@ -96,9 +95,8 @@ void ThreadRunner::run(void (*funcptr)(Species *), const bool forceSingleThreade
     } else {
         // single threaded operation
         mState = SingleThreaded;
-        Species *species;
         long long counter = 0;
-        foreach(species, mSpeciesMap) {
+        for (Species *species : mSpeciesMap) {
             (*funcptr)(species);
             DebugTimer::checkResponsiveness(counter++, 100);
         }

@@ -11,7 +11,7 @@ class JSTextArea : public QTextEdit
 {
     Q_OBJECT
 public:
-    explicit JSTextArea(QWidget *parent = 0);
+    explicit JSTextArea(QWidget *parent = nullptr);
 
 signals:
     void executeJS(QString code);

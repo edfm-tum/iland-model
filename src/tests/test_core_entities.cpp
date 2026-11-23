@@ -32,11 +32,13 @@
 #include "fmunit.h"
 #include "fomescript.h"
 #include "globalsettings.h"
+#include "helper.h"
 #include "saplings.h"
 #include "scheduler.h"
 #include "scriptglobal.h"
 #include "snag.h"
 #include "soil.h"
+#include "threadrunner.h"
 #include "timeevents.h"
 #include "xmlhelper.h"
 
@@ -317,4 +319,104 @@ void TestCoreEntities::abeUnitObjAndSchedulerClearStand()
     QVERIFY(sched->scoreOf(20) > 0.0);
 
     QCOMPARE(sched->clearItemsOfStand(&standB), 1);
+}
+
+void TestCoreEntities::containerIterationSafetyAndNoDetach()
+{
+    // 1. GlobalSettings::debugLists(-1, ...) returns valid pointers into mDebugLists
+    GlobalSettings *g = GlobalSettings::instance();
+    g->clearDebugLists();
+    g->setCurrentYear(5);
+    DebugList &dl1 = g->debugList(101, GlobalSettings::dTreeGrowth);
+    dl1 << 1.25;
+    DebugList &dl2 = g->debugList(102, GlobalSettings::dTreeGrowth);
+    dl2 << 2.50;
+    DebugList &dlOther = g->debugList(103, GlobalSettings::dTreeNPP);
+    dlOther << 9.99;
+
+    const QList<const DebugList*> lists = g->debugLists(-1, GlobalSettings::dTreeGrowth);
+    QCOMPARE(lists.size(), 2);
+    QVERIFY(lists[0] != nullptr && lists[1] != nullptr);
+    QVERIFY(lists[0] != lists[1]);
+    QCOMPARE(lists[0]->at(0).toInt(), 101);
+    QCOMPARE(lists[0]->at(3).toDouble(), 1.25);
+    QCOMPARE(lists[1]->at(0).toInt(), 102);
+    QCOMPARE(lists[1]->at(3).toDouble(), 2.50);
+
+    const QStringList table = g->debugDataTable(GlobalSettings::dTreeGrowth, QStringLiteral(";"));
+    QCOMPARE(table.size(), 3); // header + 2 rows
+    const QString joined = table.join(QStringLiteral("\n"));
+    QVERIFY(joined.contains(QStringLiteral("101;4;5;1.25")));
+    QVERIFY(joined.contains(QStringLiteral("102;4;5;2.5")));
+    g->clearDebugLists();
+
+    // 2. ThreadRunner::run overloads must preserve element order and not detach shared QVector
+    struct Visitor {
+        QVector<int> seen;
+        static int *freeFn(int *p)
+        {
+            *p += 1;
+            return p;
+        }
+        void memFn(int *p)
+        {
+            seen.append(*p);
+            *p += 10;
+        }
+    } visitor;
+
+    ThreadRunner runner;
+    runner.setMultithreading(false);
+    QVector<int> storage = {10, 20, 30};
+    QVector<int*> ptrs = {&storage[0], &storage[1], &storage[2]};
+    const QVector<int*> sharedCopy = ptrs;
+    const auto *origData = ptrs.constData();
+    QVERIFY(!ptrs.isDetached());
+    QVERIFY(!sharedCopy.isDetached());
+
+    runner.run(&Visitor::freeFn, ptrs, true);
+    QVERIFY(!ptrs.isDetached());
+    QVERIFY(!sharedCopy.isDetached());
+    QCOMPARE(ptrs.constData(), origData);
+    QCOMPARE(storage, (QVector<int>{11, 21, 31}));
+
+    runner.run(&Visitor::memFn, &visitor, ptrs, true);
+    QVERIFY(!ptrs.isDetached());
+    QVERIFY(!sharedCopy.isDetached());
+    QCOMPARE(ptrs.constData(), origData);
+    QCOMPARE(visitor.seen, (QVector<int>{11, 21, 31}));
+    QCOMPARE(storage, (QVector<int>{21, 31, 41}));
+
+    // 3. UpdateState::invalidate(true) propagates recursively across child states
+    UpdateState root;
+    UpdateState mid;
+    UpdateState leaf;
+    root.addChild(&mid);
+    mid.addChild(&leaf);
+    QVERIFY(!root.needsUpdate());
+    QVERIFY(!mid.needsUpdate());
+    QVERIFY(!leaf.needsUpdate());
+
+    root.invalidate(true);
+    QCOMPARE(root.value(), 1);
+    QCOMPARE(mid.value(), 1);
+    QCOMPARE(leaf.value(), 1);
+    QVERIFY(root.needsUpdate());
+    QVERIFY(mid.needsUpdate());
+    QVERIFY(leaf.needsUpdate());
+
+    // 4. ABE::Events::setup registers callable keys and dump() formats them
+    QJSEngine engine;
+    QJSValue jsObj = engine.evaluate(QStringLiteral("({ onEnter: function() { return 42; }, onExit: function() { return 7; }, notFn: 123 })"));
+    QJSValue thisObj = engine.newObject();
+    ABE::Events events;
+    events.setup(jsObj, thisObj, QStringList{QStringLiteral("onEnter"), QStringLiteral("onExit"), QStringLiteral("notFn"), QStringLiteral("missing")});
+    QVERIFY(events.hasEvent(QStringLiteral("onEnter")));
+    QVERIFY(events.hasEvent(QStringLiteral("onExit")));
+    QVERIFY(!events.hasEvent(QStringLiteral("notFn")));
+    QVERIFY(!events.hasEvent(QStringLiteral("missing")));
+    const QString eventsDump = events.dump();
+    QVERIFY(eventsDump.contains(QStringLiteral("onEnter")));
+    QVERIFY(eventsDump.contains(QStringLiteral("onExit")));
+    QVERIFY(!eventsDump.contains(QStringLiteral("notFn")));
 }

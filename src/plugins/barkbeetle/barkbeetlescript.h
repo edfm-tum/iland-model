@@ -35,7 +35,7 @@ class BarkBeetleScript : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled)
 
 public:
-    explicit BarkBeetleScript(QObject *parent = 0);
+    explicit BarkBeetleScript(QObject *parent = nullptr);
     void setBBModule(BarkBeetleModule *module) { mBeetle = module; }
     QJSValue onClick() const { return mOnClick; }
     void setOnClick(QJSValue handler) { mOnClick = handler; }

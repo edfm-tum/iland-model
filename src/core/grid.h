@@ -50,9 +50,9 @@ class Grid {
 public:
 
     Grid();
-    Grid(float cellsize, int sizex, int sizey) { mData=0; setup(cellsize, sizex, sizey); }
+    Grid(float cellsize, int sizex, int sizey) { mData=nullptr; setup(cellsize, sizex, sizey); }
     /// create from a metric rect
-    Grid(const QRectF rect_metric, const float cellsize) { mData=0; setup(rect_metric,cellsize); }
+    Grid(const QRectF rect_metric, const float cellsize) { mData=nullptr; setup(rect_metric,cellsize); }
     /// load a grid from an ASCII grid file
     /// the coordinates and cell size remain as in the grid file.
     bool loadGridFromFile(const QString &fileName);
@@ -63,7 +63,7 @@ public:
     // copy ctor
     Grid(const Grid<T>& toCopy);
     ~Grid() { clear(); }
-    void clear() { if (mData) delete[] mData; mData=0; }
+    void clear() { if (mData) delete[] mData; mData=nullptr; }
 
     bool setup(const float cellsize, const int sizex, const int sizey);
     bool setup(const QRectF& rect, const double cellsize);
@@ -93,7 +93,7 @@ public:
     /// get the length of one pixel of the grid
     float cellsize() const { return mCellsize; }
     int count() const { return mCount; } ///< returns the number of elements of the grid
-    bool isEmpty() const { return mData==NULL; } ///< returns false if the grid was not setup
+    bool isEmpty() const { return mData==nullptr; } ///< returns false if the grid was not setup
     // operations
     // query
     /// access (const) with index variables. use int.
@@ -272,7 +272,7 @@ public:
     QPointF currentCoord() const {return mGrid->cellCenterPoint(mGrid->indexOf(mCurrent));}
     void reset() { mCurrent = mFirst-1; mCurrentCol = -1; }
     /// set the internal pointer to the pixel at index 'new_index'. The index is relative to the base grid!
-    void setPosition(QPoint new_index) { if (mGrid->isIndexValid(new_index)) mCurrent = const_cast<Grid<T> *>(mGrid)->ptr(new_index.x(), new_index.y()); else mCurrent=0; }
+    void setPosition(QPoint new_index) { if (mGrid->isIndexValid(new_index)) mCurrent = const_cast<Grid<T> *>(mGrid)->ptr(new_index.x(), new_index.y()); else mCurrent=nullptr; }
     // helpers
     /// fill array with pointers to neighbors (north, east, west, south)
     /// or Null-pointers if out of range.
@@ -316,7 +316,7 @@ private:
 template <class T>
 Grid<T>::Grid(const Grid<T>& toCopy)
 {
-    mData = 0;
+    mData = nullptr;
     mRect = toCopy.mRect;
     setup(toCopy.metricRect(), toCopy.cellsize());
     //setup(toCopy.cellsize(), toCopy.sizeX(), toCopy.sizeY());
@@ -391,8 +391,8 @@ const T&  Grid<T>::constValueAt(const QPointF& posf) const
 template <class T>
 Grid<T>::Grid()
 {
-    mData = 0; mCellsize=0.f;
-    mEnd = 0;
+    mData = nullptr; mCellsize=0.f;
+    mEnd = nullptr;
     mSizeX=0; mSizeY=0; mCount=0;
 }
 
@@ -407,7 +407,7 @@ bool Grid<T>::setup(const float cellsize, const int sizex, const int sizey)
         // test if we can re-use the allocated memory.
         if (mSizeX*mSizeY > mCount || mCellsize != cellsize) {
             // we cannot re-use the memory - create new data
-            delete[] mData; mData=NULL;
+            delete[] mData; mData=nullptr;
         }
     }
     mCellsize=cellsize;
@@ -415,7 +415,7 @@ bool Grid<T>::setup(const float cellsize, const int sizex, const int sizey)
     mCount = mSizeX*mSizeY;
     if (mCount<=0)
         return false;
-    if (mData==NULL)
+    if (mData==nullptr)
         mData = new T[mCount];
     mEnd = &(mData[mCount]);
     return true;
@@ -444,7 +444,7 @@ template <class T> inline
 QPoint Grid<T>::indexOf(const T* element) const
 {
 //    QPoint result(-1,-1);
-    if (element==NULL || element<mData || element>=end())
+    if (element==nullptr || element<mData || element>=end())
         return QPoint(-1, -1);
     int idx = element - mData;
     return QPoint(idx % mSizeX,  idx / mSizeX);
@@ -629,7 +629,7 @@ template <class T>
 T* GridRunner<T>::next()
 {
     if (mCurrent>mLast)
-        return NULL;
+        return nullptr;
     mCurrent++;
     mCurrentCol++;
 
@@ -638,7 +638,7 @@ T* GridRunner<T>::next()
         mCurrentCol = 0;
     }
     if (mCurrent>mLast)
-        return NULL;
+        return nullptr;
 
     return mCurrent;
 }

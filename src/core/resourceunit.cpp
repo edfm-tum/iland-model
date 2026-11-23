@@ -27,6 +27,7 @@
   of dead trees (Snag) and soil processes (Soil).
 
   */
+#include <utility>
 #include <QtCore>
 
 #include "resourceunit.h"
@@ -50,7 +51,7 @@ ResourceUnit::~ResourceUnit()
 {
     if (mWater)
         delete mWater;
-    mWater = 0;
+    mWater = nullptr;
     if (mSnag)
         delete mSnag;
     if (mSoil)
@@ -61,9 +62,9 @@ ResourceUnit::~ResourceUnit()
     if (mSaplings)
         delete[] mSaplings;
 
-    mSnag = 0;
-    mSoil = 0;
-    mSaplings = 0;
+    mSnag = nullptr;
+    mSoil = nullptr;
+    mSaplings = nullptr;
 }
 
 ResourceUnit::ResourceUnit(const int index)
@@ -81,7 +82,7 @@ ResourceUnit::ResourceUnit(const int index)
     mEffectiveArea = 0.;
     mLRI_modification = 0.;
     mIndex = index;
-    mSaplingHeightMap = 0;
+    mSaplingHeightMap = nullptr;
     mMicroclimate = nullptr;
     mEffectiveArea_perWLA = 0.;
     mWater = new WaterCycle();
@@ -166,7 +167,7 @@ SaplingCell *ResourceUnit::saplingCell(const QPoint &lifCoords) const
 
 double ResourceUnit::saplingCoveredArea(bool below130cm) const
 {
-    Q_ASSERT(mSaplings != 0);
+    Q_ASSERT(mSaplings != nullptr);
     int n_covered = 0;
     if (below130cm) {
         for (int i=0;i<cPxPerHectare;++i) {
@@ -531,7 +532,7 @@ void ResourceUnit::updateSVDState()
 void ResourceUnit::addTreeAgingForAllTrees()
 {
     mAverageAging = 0.;
-    foreach(const Tree &t, mTrees) {
+    for (const Tree &t : std::as_const(mTrees)) {
         addTreeAging(t.leafArea(), t.species()->aging(t.height(), t.age()));
     }
 
@@ -552,9 +553,9 @@ void ResourceUnit::createStandStatistics()
     }
 
     // add all trees to the statistics objects of the species
-    foreach(const Tree &t, mTrees) {
+    for (const Tree &t : std::as_const(mTrees)) {
         if (!t.isDead())
-            resourceUnitSpecies(t.species()).statistics().add(&t, 0);
+            resourceUnitSpecies(t.species()).statistics().add(&t, nullptr);
     }
     // summarise sapling stats
     GlobalSettings::instance()->model()->saplings()->calculateInitialStatistics(this);
@@ -590,8 +591,8 @@ void ResourceUnit::recreateStandStatistics(bool recalculate_stats)
         else
             mRUSpecies[i]->statistics().clearOnlyTrees();
     }
-    foreach(const Tree &t, mTrees) {
-        resourceUnitSpecies(t.species()).statistics().add(&t, 0);
+    for (const Tree &t : std::as_const(mTrees)) {
+        resourceUnitSpecies(t.species()).statistics().add(&t, nullptr);
     }
 
     if (recalculate_stats) {

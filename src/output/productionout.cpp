@@ -93,11 +93,11 @@ void ProductionOut::exec()
     if (!mCondition.isEmpty() && !mCondition.calculate(GlobalSettings::instance()->currentYear()))
         return;
 
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1)
             continue; // do not include if out of project area
 
-        foreach(const ResourceUnitSpecies *rus, ru->ruSpecies()) {
+        for (const ResourceUnitSpecies *rus : ru->ruSpecies()) {
             execute(rus);
         }
     }

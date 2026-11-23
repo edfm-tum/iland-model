@@ -62,7 +62,7 @@ class RandomCustomPDF
 {
 public:
         RandomCustomPDF();
-        RandomCustomPDF(const QString &densityFunction){ mExpression=0; setup(densityFunction);}
+        RandomCustomPDF(const QString &densityFunction){ mExpression=nullptr; setup(densityFunction);}
         ~RandomCustomPDF();
         void setup(const QString &funcExpr, const double lowerBound=0., const double upperBound=1., const bool isSumFunc=false, const int stepCount=100);
         // properties

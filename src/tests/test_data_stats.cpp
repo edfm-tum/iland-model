@@ -205,8 +205,17 @@ void TestDataStats::settingMetaDataXmlSync()
     }
 
     const QStringList checkKeys = {"system.path.home", "model.world.cellSize"};
+    const QStringList copyBeforeCheck = checkKeys;
+    const QString *origKeysData = checkKeys.constData();
+    QVERIFY(!checkKeys.isDetached());
     const QStringList missing = smd.checkXMLKeys(xmlPath, checkKeys);
     QCOMPARE(missing, checkKeys);
+
+    // checkXMLFile exercises key scanning and dump iteration without mutating/detaching caller data
+    smd.checkXMLFile(xmlPath, checkKeys);
+    QVERIFY(!checkKeys.isDetached());
+    QCOMPARE(checkKeys.constData(), origKeysData);
+    QCOMPARE(checkKeys, copyBeforeCheck);
 
     smd.updateXMLFile(xmlPath, missing);
     const QStringList afterUpdate = smd.checkXMLKeys(xmlPath, checkKeys);

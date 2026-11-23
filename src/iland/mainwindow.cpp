@@ -26,6 +26,7 @@
 #include <QJSValueIterator>
 
 #include <signal.h>
+#include <utility>
 
 #include "global.h"
 #include "mainwindow.h"
@@ -179,12 +180,12 @@ void dumpMessages()
     qInstallMessageHandler(nullptr);
 
     if (MainWindow::logStream() && !doLogToWindow) {
-        foreach(const QString &s, bufferedMessages)
+        for (const QString &s : std::as_const(bufferedMessages))
             *MainWindow::logStream() << s << Qt::endl;
         MainWindow::logStream()->flush();
 
         if (MainWindow::logSpace() && !bufferedErrors.isEmpty()) {
-            foreach(const QString &s, bufferedErrors)
+            for (const QString &s : std::as_const(bufferedErrors))
                 MainWindow::logSpace()->appendPlainText(s);
 
             QTextCursor cursor = MainWindow::logSpace()->textCursor();
@@ -195,7 +196,7 @@ void dumpMessages()
 
     } else {
         if (MainWindow::logSpace()) {
-            foreach(const QString &s, bufferedMessages)
+            for (const QString &s : std::as_const(bufferedMessages))
                 MainWindow::logSpace()->appendPlainText(s);
 
             // it does *not* work to just MainWindow::logSpace()->textCursor().movePosition()!
@@ -743,7 +744,7 @@ QString MainWindow::dumpTreelist()
         treelist.clear();
         tree->dumpList(treelist);
         line = "";
-        foreach(QVariant value, treelist)
+        for (const QVariant &value : std::as_const(treelist))
             line+=value.toString() + ";";
         result << line;
     }
@@ -815,7 +816,7 @@ void MainWindow::addLayers(const LayeredGridBase *layer, const QString &name)
     const QVector<LayeredGridBase::LayerElement> &names = const_cast<LayeredGridBase*>(layer)->names();
     int layer_id = 0;
     QString current_layer = mPaintNext.name;
-    foreach (const LayeredGridBase::LayerElement &layername, names) {
+    for (const LayeredGridBase::LayerElement &layername : names) {
         QString comb_name = QString("%1 - %2").arg(name, layername.name);
         PaintObject po;
         po.what = PaintObject::PaintLayers;
@@ -1429,7 +1430,7 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
         } else if (auto_scale_color) {
             min_value = 9999999999999999999.;
             max_value = -999999999999999999.;
-            foreach (const ResourceUnit *ru, model->ruList()) {
+            for (const ResourceUnit *ru : model->ruList()) {
                 if (species_color && drawspecies) {
                     value = ru->constResourceUnitSpecies(drawspecies)->constStatistics().basalArea();
                 } else {
@@ -1466,7 +1467,7 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
 
         // paint resource units
         painter.setPen(Qt::black);
-        foreach (const ResourceUnit *ru, model->ruList()) {
+        for (const ResourceUnit *ru : model->ruList()) {
             bool stroke = false;
             if (species_color) {
                 if (drawspecies) {
@@ -1474,7 +1475,7 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
                     fill_color = Colors::colorFromValue(static_cast<float>(value), view_type, static_cast<float>(min_value), static_cast<float>(max_value));
                 } else {
                     const Species *max_sp=nullptr; double max_ba = 0.; double total_ba=0.;
-                    foreach(const ResourceUnitSpecies *rus, ru->ruSpecies()) {
+                    for (const ResourceUnitSpecies *rus : ru->ruSpecies()) {
                         total_ba += rus->constStatistics().basalArea();
                         if (rus->constStatistics().basalArea()>max_ba) {
                             max_ba = rus->constStatistics().basalArea();
@@ -2024,7 +2025,7 @@ void MainWindow::mouseClick(const QPoint& pos)
     // find closest tree
     QVector<Tree> &mTrees =  ru->trees();
     QVector<Tree>::iterator tit;
-    Tree *closestTree=0;
+    Tree *closestTree=nullptr;
     double min_distance = 100000000, current_dist;
     for (tit=mTrees.begin(); tit!=mTrees.end(); ++tit) {
         current_dist = distance(tit->position(),coord);
@@ -2051,7 +2052,7 @@ void MainWindow::showResourceUnitDetails(const ResourceUnit *ru)
     ruw.setResourceUnit(ru);
     const QStringList &names = ruw.getVariablesList();
     QList<QTreeWidgetItem *> items;
-    foreach(QString name, names) {
+    for (const QString &name : names) {
         items.append(new QTreeWidgetItem(QStringList()<<name<<QString::number(ruw.valueByName(name)) ));
     }
     // add special values (strings)
@@ -2095,7 +2096,7 @@ bool MainWindow::showABEDetails(const QPointF &coord)
     QList<QTreeWidgetItem *> items;
     QStack<QTreeWidgetItem*> stack;
     stack.push(nullptr);
-    foreach (QString s, list) {
+    for (const QString &s : std::as_const(list)) {
         QStringList elem = s.split(":");
         if (s=="-")
             stack.push(items.back());
@@ -2132,7 +2133,7 @@ void MainWindow::showRegenDetails(const QPointF &coord)
             sw.setSaplingTree(&sc->saplings[i], rRU);
             items.append(new QTreeWidgetItem(QStringList() << "species" << mRemoteControl.model()->speciesSet()->species(sw.valueByName("species"))->id() ));
             QTreeWidgetItem *parent = items.back();
-            foreach(QString name, names) {
+            for (const QString &name : names) {
                 if (name != "species") {
                    items.append(new QTreeWidgetItem(parent, QStringList() << name << QString::number(sw.valueByName(name), 'f') ));
                 }
@@ -2212,7 +2213,7 @@ void MainWindow::showTreeDetails(Tree *tree)
     tw.setTree(tree);
     const QStringList &names = tw.getVariablesList();
     QList<QTreeWidgetItem *> items;
-    foreach(QString name, names) {
+    for (const QString &name : names) {
         if (name=="species")
             items.append(new QTreeWidgetItem(QStringList() << name << mRemoteControl.model()->speciesSet()->species(tw.valueByName(name))->id() ));
         else
@@ -2941,7 +2942,7 @@ void MainWindow::on_pbFilterExecute_clicked()
         full_content = ui->logOutput->property("fullText").toString();
     QStringList debugLines = full_content.split("\n");
     int i=0;
-    foreach(const QString &line, debugLines) {
+    for (const QString &line : std::as_const(debugLines)) {
         i++; // line counter
         if (line.contains(search_for))
             lines.push_back(QString("%1: %2").arg(i).arg(line) );

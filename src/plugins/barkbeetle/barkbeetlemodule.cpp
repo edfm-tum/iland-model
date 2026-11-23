@@ -19,6 +19,8 @@
 
 #include "barkbeetlemodule.h"
 
+#include <utility>
+
 #include "globalsettings.h"
 #include "model.h"
 #include "modelcontroller.h"
@@ -164,15 +166,17 @@ void BarkBeetleModule::loadParameters(bool do_reset)
     QString ref_climate_values = xml.value(".referenceClimate.seasonalPrecipSum");
     QStringList tmp = ref_climate_values.split(',');
     mRefClimateAverages.clear();
-    foreach(QString v, tmp) mRefClimateAverages.push_back(v.toDouble());
+    for (const QString &v : std::as_const(tmp))
+        mRefClimateAverages.push_back(v.toDouble());
     ref_climate_values = xml.value(".referenceClimate.seasonalTemperatureAverage");
     tmp = ref_climate_values.split(',');
-    foreach(QString v, tmp) mRefClimateAverages.push_back(v.toDouble());
+    for (const QString &v : std::as_const(tmp))
+        mRefClimateAverages.push_back(v.toDouble());
     if (mRefClimateAverages.count()!=8)
         throw IException("Barkbeetle Setup: Error: invalid values for seasonalPrecipSum or seasonalTemperatureAverage (4 ','-separated values expected).");
 
     mRefClimate = nullptr;
-    foreach(const Climate *clim, GlobalSettings::instance()->model()->climates())
+    for (const Climate *clim : GlobalSettings::instance()->model()->climates())
         if (clim->name()==ref_table_name) {
             mRefClimate = clim; break;
         }
@@ -223,7 +227,7 @@ void BarkBeetleModule::clearGrids()
 void BarkBeetleModule::loadAllVegetation()
 {
     // refetch vegetation information (if necessary)
-    foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         scanResourceUnitTrees(ru->boundingBox().center());
     }
 

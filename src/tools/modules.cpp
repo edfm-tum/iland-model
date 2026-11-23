@@ -19,6 +19,7 @@
 
 #include "global.h"
 #include "modules.h"
+#include <utility>
 #include "plugin_interface.h"
 
 #include "globalsettings.h"
@@ -52,7 +53,8 @@ Modules::~Modules()
 // load the static plugins
 void Modules::init()
 {
-    foreach (QObject *plugin, QPluginLoader::staticInstances()) {
+    const QObjectList staticPlugins = QPluginLoader::staticInstances();
+    for (QObject *plugin : staticPlugins) {
         DisturbanceInterface *di = qobject_cast<DisturbanceInterface *>(plugin);
         if (di) {
             qDebug() << di->name();
@@ -88,34 +90,34 @@ void Modules::init()
 
 DisturbanceInterface * Modules::module(const QString &module_name)
 {
-    foreach(DisturbanceInterface *di, mInterfaces)
+    for (DisturbanceInterface *di : std::as_const(mInterfaces))
         if (di->name() == module_name)
             return di;
-    return 0;
+    return nullptr;
 }
 
 void Modules::setupResourceUnit(const ResourceUnit *ru)
 {
-    foreach(SetupResourceUnitInterface *si, mSetupRUs)
+    for (SetupResourceUnitInterface *si : std::as_const(mSetupRUs))
         si->setupResourceUnit(ru);
 }
 
 void Modules::setup()
 {
 
-    foreach(DisturbanceInterface *di, mInterfaces)
+    for (DisturbanceInterface *di : std::as_const(mInterfaces))
         di->setup();
 
     // set up the scripting (i.e., Javascript)
     QJSEngine *engine = GlobalSettings::instance()->scriptEngine();
-    foreach(DisturbanceInterface *di, mInterfaces)
+    for (DisturbanceInterface *di : std::as_const(mInterfaces))
         di->setupScripting(engine);
 }
 
 
 void Modules::calculateWater(const ResourceUnit *resource_unit, const WaterCycleData *water_data)
 {
-    foreach(WaterInterface *wi, mWater)
+    for (WaterInterface *wi : std::as_const(mWater))
         wi->calculateWater(resource_unit, water_data);
 }
 
@@ -134,7 +136,7 @@ void Modules::run()
     DebugTimer t("modules");
 
     // *** run in fixed order ***
-    foreach(DisturbanceInterface *di, mInterfaces) {
+    for (DisturbanceInterface *di : std::as_const(mInterfaces)) {
         try {
             di->run();
         } catch (const IException &e) {
@@ -172,7 +174,7 @@ void Modules::run()
 
 void Modules::yearBegin()
 {
-    foreach(DisturbanceInterface *di, mInterfaces)
+    for (DisturbanceInterface *di : std::as_const(mInterfaces))
         di->yearBegin();
 
 }

@@ -27,7 +27,7 @@ class SaplingStat;
 class StandStatistics
 {
 public:
-    StandStatistics() { mRUS=0; clear();}
+    StandStatistics() { mRUS=nullptr; clear();}
     void setResourceUnitSpecies(const ResourceUnitSpecies *rus) { mRUS=rus; }
 
     void add(const StandStatistics &stat); ///< add aggregates of @p stat to own aggregates

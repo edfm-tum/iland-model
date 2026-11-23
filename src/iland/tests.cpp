@@ -19,6 +19,7 @@
 
 #include "global.h"
 #include "tests.h"
+#include <utility>
 
 #include "helper.h"
 #include "debugtimer.h"
@@ -148,7 +149,7 @@ void Tests::killTrees()
 
     {
     DebugTimer t("clear trees");
-    foreach(ResourceUnit *ru,GlobalSettings::instance()->model()->ruList())
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList())
         ru->cleanTreeList();
     }
     // count all trees
@@ -282,7 +283,7 @@ void Tests::multipleLightRuns(const QString &fileName)
 
     StandLoader loader(model);
     try {
-        foreach (QString file, fileList) {
+        for (QString file : std::as_const(fileList)) {
             file = inPath + "\\" + file;
             qDebug() << "processing" << file;
             Tree::resetStatistics();
@@ -320,7 +321,7 @@ QString Tests::dumpTreeList()
         treelist.clear();
         tree->dumpList(treelist);
         line = "";
-        foreach(QVariant value, treelist)
+        for (const QVariant &value : std::as_const(treelist))
             line+=value.toString() + ";";
         *(line.end()-1)=' ';
         result << line;
@@ -1007,7 +1008,7 @@ void Tests::testSoil()
         soil.calculateYear();
         QList<QVariant> list = soil.debugList();
         QString line=QString::number(i)+";";
-        foreach(QVariant v, list)
+        for (const QVariant &v : std::as_const(list))
             line+=v.toString() + ";";
         line.chop(1);
         out << line;
@@ -1054,7 +1055,7 @@ void Tests::testSoil()
         model_soil->calculateYear();
         QList<QVariant> list = model_soil->debugList();
         QString line=QString::number(i)+";";
-        foreach(QVariant v, list)
+        for (const QVariant &v : std::as_const(list))
             line+=v.toString() + ";";
         line.chop(1);
         out << line;
@@ -1071,7 +1072,7 @@ void Tests::testMap()
     MapGrid map(fileName);
     QList<ResourceUnit*> ru_list = map.resourceUnits(test_id);
     qDebug() << "total bounding box" << map.boundingBox(test_id) << "has an area of" << map.area(test_id);
-    foreach (const ResourceUnit *ru, ru_list)
+    for (const ResourceUnit *ru : std::as_const(ru_list))
         qDebug() << ru->index() << ru->boundingBox();
 
     qDebug() << "neighbors of" << test_id << "are" << map.neighborsOf(test_id);
@@ -1088,7 +1089,7 @@ void Tests::testMap()
     mgmt.killAll();
 }
 
-DEM *_dem = 0;
+DEM *_dem = nullptr;
 void Tests::testDEM()
 {
     try {
@@ -1130,7 +1131,7 @@ void Tests::testDEM()
     QString fileName = GlobalSettings::instance()->path("gis/dtm1m_clip.txt");
 
     if (_dem) {
-        int choice = QInputDialog::getInt(0, "enter type", "Type to show: 0: dem, 1: slope, 2: aspect, 3: view, 4: exit");
+        int choice = QInputDialog::getInt(nullptr, "enter type", "Type to show: 0: dem, 1: slope, 2: aspect, 3: view, 4: exit");
         switch (choice) {
         case 0: GlobalSettings::instance()->controller()->addGrid(_dem, "dem height", GridViewRainbow, 0, 1000); break;
         case 1: GlobalSettings::instance()->controller()->addGrid(_dem->slopeGrid(), "slope", GridViewRainbow, 0, 3); break;
@@ -1243,7 +1244,7 @@ void Tests::testRumple()
 
 }
 
-ABE::ForestManagementEngine *fome=0;
+ABE::ForestManagementEngine *fome=nullptr;
 void Tests::testFOMEsetup()
 {
 
@@ -1798,8 +1799,8 @@ void Tests::speedOfExpression()
         for (int i=0;i<10;i++) {
             sum=0;
             count=0;
-            foreach(const ResourceUnit *ru,GlobalSettings::instance()->model()->ruList()) {
-                foreach(const Tree &tree, ru->constTrees()) {
+            for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
+                for (const Tree &tree : ru->constTrees()) {
                     sum+=tree.volume();
                     count++;
                 }

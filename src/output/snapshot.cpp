@@ -375,7 +375,7 @@ bool Snapshot::loadSnapshot(const QString &file_name)
     qDebug() << "applied light pattern...";
 
     // refresh the stand statistics
-    foreach (ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
          ru->recreateStandStatistics(true); // true: recalculate statistics
      }
     GlobalSettings::instance()->model()->updateWaterCycleLAIs();
@@ -800,13 +800,13 @@ void Snapshot::loadTrees()
     int ru_index = -1;
     int new_ru;
     int offsetx=0, offsety=0;
-    ResourceUnit *ru = 0;
+    ResourceUnit *ru = nullptr;
     HeightGrid *hg = GlobalSettings::instance()->model()->heightGrid();
     FloatGrid *lif_grid = GlobalSettings::instance()->model()->grid();
     int n=0, ntotal=0;
     try {
         // clear all trees on the landscape
-        foreach (ResourceUnit *ru, GlobalSettings::instance()->model()->ruList())
+        for (ResourceUnit *ru : GlobalSettings::instance()->model()->ruList())
             ru->trees().clear();
         // load the trees from the database
         while (q.next()) {
@@ -883,7 +883,7 @@ void Snapshot::saveSoil()
 
     int n = 0;
     db.transaction();
-    foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         Soil *s = ru->soil();
         if (s) {
 
@@ -973,7 +973,7 @@ void Snapshot::loadSoil(QSqlDatabase db)
            "YRN, YRAGFrac, YRP, SOMC, SOMN, WaterContent, SnowPack %1 from soil")
            .arg(dbcontent.permafrost ? ", MossBiomass, DeepSoilTemp, pfDepthFrozen, pfWaterFrozen" : ""));
     int ru_index = -1;
-    ResourceUnit *ru = 0;
+    ResourceUnit *ru = nullptr;
     int n=0;
     while (q.next()) {
         ru_index = q.value(0).toInt();
@@ -1039,7 +1039,7 @@ void Snapshot::saveSnags()
 
     int n = 0;
     db.transaction();
-    foreach (const ResourceUnit *ru, GlobalSettings::instance()->model()->ruList()) {
+    for (const ResourceUnit *ru : GlobalSettings::instance()->model()->ruList()) {
         Snag *s = ru->snag();
         if (!s)
             continue;
@@ -1149,7 +1149,7 @@ void Snapshot::loadSnags(QSqlDatabase db)
     QSqlQuery q(db);
     q.exec("select RUIndex, climateFactor, SWD1C, SWD1N, SWD2C, SWD2N, SWD3C, SWD3N, totalSWDC, totalSWDN, NSnags1, NSnags2, NSnags3, dbh1, dbh2, dbh3, height1, height2, height3, volume1, volume2, volume3, tsd1, tsd2, tsd3, ksw1, ksw2, ksw3, halflife1, halflife2, halflife3, branch1C, branch1N, branch2C, branch2N, branch3C, branch3N, branch4C, branch4N, branch5C, branch5N, branchIndex, branchAGFraction from snag");
     int ru_index = -1;
-    ResourceUnit *ru = 0;
+    ResourceUnit *ru = nullptr;
     int n=0;
 
     while (q.next()) {
@@ -1332,7 +1332,7 @@ void Snapshot::loadSaplings()
     int ru_index = -1;
 
 
-    ResourceUnit *ru = 0;
+    ResourceUnit *ru = nullptr;
     int n=0, ntotal=0;
     int ci;
     int posx, posy;

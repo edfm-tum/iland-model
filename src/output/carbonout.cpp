@@ -99,7 +99,7 @@ void CarbonOut::exec()
     QVector<double> v(26, 0.); // 8 data values
     QVector<double>::iterator vit;
 
-    foreach(ResourceUnit *ru, m->ruList()) {
+    for (ResourceUnit *ru : m->ruList()) {
         if (ru->id()==-1 || !ru->snag())
             continue; // do not include if out of project area
 

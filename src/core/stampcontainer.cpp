@@ -18,6 +18,7 @@
 ********************************************************************************************/
 
 #include "stampcontainer.h"
+#include <utility>
 #include "globalsettings.h"
 #include "exception.h"
 
@@ -38,7 +39,7 @@ StampContainer::StampContainer()
     m_lookup.setup(1., // cellsize
                    cBHDclassCount, // count x
                    cHDclassCount); // count y
-    m_lookup.initialize(NULL);
+    m_lookup.initialize(nullptr);
     //qDebug() << "grid after init" << gridToString(m_lookup);
     m_maxBhd = -1;
     m_useLookup = true;
@@ -91,7 +92,7 @@ void StampContainer::finalizeSetup()
         }
         // go to last filled cell...
         for (;h<cHDclassCount;h++) {
-            if (m_lookup.valueAtIndex(b,h)==0)
+            if (m_lookup.valueAtIndex(b,h)==nullptr)
                 break;
             s=m_lookup.valueAtIndex(b,h);
         }
@@ -111,7 +112,7 @@ void StampContainer::finalizeSetup()
     if (!m_lookup.valueAtIndex(0,0)) {
         // first values are missing
         int b=0;
-        while (b<cBHDclassCount && m_lookup.valueAtIndex(b,0)==NULL)
+        while (b<cBHDclassCount && m_lookup.valueAtIndex(b,0)==nullptr)
             b++;
         for (int fill=0;fill<b;fill++)
             for (h=0;h<cHDclassCount;h++)
@@ -256,7 +257,7 @@ void StampContainer::attachReaderStamps(const StampContainer &source)
 {
     int found=0, total=0;
     bool has_error=false;
-    foreach (const StampItem &si, m_stamps) {
+    for (const StampItem &si : std::as_const(m_stamps)) {
         const Stamp *s = source.readerStamp(si.crown_radius);
         si.stamp->setReader(const_cast<Stamp*>(s));
         if (s) found++;
@@ -274,9 +275,8 @@ void StampContainer::attachReaderStamps(const StampContainer &source)
 
 void StampContainer::invert()
 {
-    StampItem  si;
-    foreach(si, m_stamps) {
-        Stamp *s =si.stamp;
+    for (const StampItem &si : std::as_const(m_stamps)) {
+        Stamp *s = si.stamp;
         float *p = s->data();
         while (p!=s->end()) {
             *p = 1. - *p;
@@ -363,7 +363,7 @@ void StampContainer::save(QDataStream &out)
 
     out << size; // count of stamps...
     out << m_desc; // text...
-    foreach(StampItem si, m_stamps) {
+    for (const StampItem &si : std::as_const(m_stamps)) {
         type = si.stamp->dataSize();
         out << type;
         out << si.dbh;
@@ -381,7 +381,7 @@ QString StampContainer::dump()
     int x,y;
     int maxidx;
     res = QString("****** Dump of StampContainer %1 **********\n").arg(m_fileName);
-    foreach (StampItem si, m_stamps) {
+    for (const StampItem &si : std::as_const(m_stamps)) {
         line = QString("%5 -> size: %1 offset: %2 dbh: %3 hd-ratio: %4\n")
                .arg(sqrt((double)si.stamp->count())).arg(si.stamp->offset())
                .arg(si.dbh).arg(si.hd).arg((ptrdiff_t)si.stamp, 0, 16);

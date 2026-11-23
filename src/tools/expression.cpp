@@ -189,10 +189,10 @@ bool Expression::mThrowExceptionsInJS = false;
 
 Expression::Expression()
 {
-    mModelObject = 0;
-    m_externVarSpace=0;
-    m_expr = 0;
-    m_execList = 0;
+    mModelObject = nullptr;
+    m_externVarSpace=nullptr;
+    m_expr = nullptr;
+    m_execList = nullptr;
     m_empty = true;
     m_parsed = false;
     m_strict = true;
@@ -250,7 +250,7 @@ Expression::ETokType  Expression::next_token()
         m_token="";
         while (( (*m_pos>='a' && *m_pos<='z') || (*m_pos>='A' && *m_pos<='Z')
                 || (*m_pos>='0' && *m_pos<='9') || (*m_pos=='_' || *m_pos=='.') )
-            && *m_pos!='(' && m_pos!=0 )
+            && *m_pos!='(' && m_pos!=nullptr )
             m_token+=*m_pos++;
         // wenn am Ende Klammer, dann Funktion, sonst Variable.
         if (*m_pos=='(' || *m_pos=='{') {
@@ -320,8 +320,8 @@ void Expression::setExpression(const QString& aExpression)
     m_catchExceptions = false;
     m_errorMsg = "";
 
-    mModelObject = 0;
-    m_externVarSpace=0;
+    mModelObject = nullptr;
+    m_externVarSpace=nullptr;
 
     m_strict=true; // default....
     m_incSumEnabled=false;

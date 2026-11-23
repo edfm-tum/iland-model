@@ -21,6 +21,7 @@
  This is some help text for the SettingMetaData class.
 */
 
+#include <utility>
 #include <QtCore>
 #include <QSettings>
 
@@ -50,7 +51,7 @@ QStringList SettingMetaData::checkXMLKeys(const QString fileName, QStringList me
 //    qDebug() << "=========================================================";
 
     //for (int i=0;i<existingKeys.size();++i) {
-    foreach (QString key, existingKeys) {
+    for (const QString &key : std::as_const(existingKeys)) {
         bool has_key = xml.hasNode(key);
         if (!has_key && !exceptions.contains(key)) {
             //qDebug() << key; // << ":" << set.value(key).toString();
@@ -79,7 +80,7 @@ void SettingMetaData::updateXMLFile(const QString fileName, QStringList missingK
 
     int n_counter = 0;
 
-    foreach (const QString& key, missingKeys) {
+    for (const QString &key : std::as_const(missingKeys)) {
         if (xml.createNode(key)) {
             qDebug() << "Added " << key << " to XML file.";
             ++n_counter;
@@ -107,7 +108,7 @@ void SettingMetaData::checkXMLFile(const QString fileName, QStringList metaKeys)
     if (missingKeys.size() > 0) {
         qDebug() << "Missing keys (Keys defined by iLand, missing in XML file)";
         qDebug() << "=========================================================";
-        foreach (const QString &key, missingKeys) {
+        for (const QString &key : std::as_const(missingKeys)) {
             qDebug() << key;
         }
         qDebug() << "===============================================";
@@ -124,7 +125,7 @@ void SettingMetaData::checkXMLFile(const QString fileName, QStringList metaKeys)
     // check for keys in XML but not in the list of allowed keys
     int n_not_found = 0;
     QStringList xmlkeys = xml.dump("");
-    foreach (QString rawKey, xmlkeys) {
+    for (QString rawKey : std::as_const(xmlkeys)) {
         rawKey.truncate(rawKey.indexOf(":"));
         QString key = (rawKey.size() > 7) ? rawKey.sliced(8) : " ";
         if (!existingKeys.contains(key) && key!=" " && key.split(".").size() > 2) {

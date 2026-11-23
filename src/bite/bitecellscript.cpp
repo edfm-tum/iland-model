@@ -18,6 +18,8 @@
 ********************************************************************************************/
 #include "bitecellscript.h"
 
+#include <utility>
+
 #include "bitewrapper.h"
 #include "expressionwrapper.h"
 #include "biteengine.h"
@@ -494,7 +496,7 @@ void Events::setup(QJSValue &js_value, QStringList event_names, BiteAgent *agent
 {
     mInstance = js_value; // save the object that contains the events
     mAgent = agent;
-    foreach (QString event, event_names) {
+    for (const QString &event : std::as_const(event_names)) {
         QJSValue val = BiteEngine::valueFromJs(js_value, event);
         if (val.isCallable()) {
             mEvents[event] = js_value; // save the event functions (and the name of the property that the function is assigned to)
@@ -549,8 +551,8 @@ bool Events::hasEvent(const QString &event) const
 QString Events::dump()
 {
     QString event_list = "Registered events: ";
-    foreach (QString event, mEvents.keys())
-        event_list.append(event).append(" ");
+    for (auto it = mEvents.cbegin(), end = mEvents.cend(); it != end; ++it)
+        event_list.append(it.key()).append(" ");
     return event_list;
 }
 

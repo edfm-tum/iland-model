@@ -244,7 +244,7 @@ public slots:
     void reset();
 
 public:
-    explicit StandObj(QObject *parent = nullptr): QObject(parent), mStand(0) {}
+    explicit StandObj(QObject *parent = nullptr): QObject(parent), mStand(nullptr) {}
     // system stuff
     void setStand(FMStand* stand) { mStand = stand; }
     bool trace() const;
@@ -365,7 +365,7 @@ class STPObj: public QObject
 public:
     void setFromStand(FMStand *stand);
     void setSTP(FMSTP *stp);
-    explicit STPObj(QObject *parent = 0): QObject(parent) { mSTP = nullptr;}
+    explicit STPObj(QObject *parent = nullptr): QObject(parent) { mSTP = nullptr;}
     QJSValue options() { if (mOptions) return *mOptions;  else return QJSValue(); }
     QString name();
 
@@ -465,7 +465,7 @@ class SchedulerObj : public QObject
 public slots:
     void dump() const; ///< write log to console
 public:
-    explicit SchedulerObj(QObject *parent = 0): QObject(parent) {mStand=0; }
+    explicit SchedulerObj(QObject *parent = nullptr): QObject(parent) {mStand=nullptr; }
     void setStand(FMStand *stand) { mStand = stand;}
 
     bool enabled();

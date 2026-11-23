@@ -36,7 +36,7 @@ public:
     enum StampType { est4x4=4, est8x8=8, est12x12=12, est16x16=16, est24x24=24, est32x32=32, est48x48=48, est64x64=64 };
     Stamp();
     ~Stamp();
-    Stamp(const int size):m_data(NULL) { setup(size); }
+    Stamp(const int size):m_data(nullptr) { setup(size); }
     void setOffset(const int offset) { m_offset = offset; }
     static void setDistanceGrid(const Grid<float> *grid) { mDistanceGrid = grid; }
     int offset() const { return m_offset; } ///< delta between edge of the stamp and the logical center point (of the tree). e.g. a 5x5 stamp in an 8x8-grid has an offset from 2.
