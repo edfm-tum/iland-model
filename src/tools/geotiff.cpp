@@ -1,5 +1,6 @@
 #include "geotiff.h"
 
+#include <cmath>
 
 #include "grid.h"
 
@@ -179,7 +180,7 @@ void GeoTIFF::copyToDoubleGrid(Grid<double> *grid)
         for(uint y = 0; y < FreeImage_GetHeight(dib); y++) {
             double *bits = (double*)FreeImage_GetScanLine(dib, y);
             for(uint x = 0; x < FreeImage_GetWidth(dib); x++) {
-                grid->valueAtIndex(x,y) = bits[x] == noDataDouble() ? noDataDouble() : bits[x];
+                grid->valueAtIndex(x,y) = (!std::isfinite(bits[x]) || bits[x] == noDataDouble()) ? noDataDouble() : bits[x];
             }
         }
         return;
@@ -188,7 +189,7 @@ void GeoTIFF::copyToDoubleGrid(Grid<double> *grid)
         for(uint y = 0; y < FreeImage_GetHeight(dib); y++) {
             float *bits = (float*)FreeImage_GetScanLine(dib, y);
             for(uint x = 0; x < FreeImage_GetWidth(dib); x++) {
-                grid->valueAtIndex(x,y) = bits[x] == noDataFloat() ? noDataDouble() : bits[x];
+                grid->valueAtIndex(x,y) = (!std::isfinite(bits[x]) || bits[x] == noDataFloat()) ? noDataDouble() : bits[x];
             }
         }
         return;
@@ -237,7 +238,7 @@ void GeoTIFF::copyToFloatGrid(Grid<float> *grid)
         for(uint y = 0; y < FreeImage_GetHeight(dib); y++) {
             double *bits = (double*)FreeImage_GetScanLine(dib, y);
             for(uint x = 0; x < FreeImage_GetWidth(dib); x++) {
-                grid->valueAtIndex(x,y) = bits[x];
+                grid->valueAtIndex(x,y) = (!std::isfinite(bits[x]) || bits[x] == noDataDouble()) ? noDataFloat() : static_cast<float>(bits[x]);
             }
         }
         return;
@@ -246,7 +247,7 @@ void GeoTIFF::copyToFloatGrid(Grid<float> *grid)
         for(uint y = 0; y < FreeImage_GetHeight(dib); y++) {
             float *bits = (float*)FreeImage_GetScanLine(dib, y);
             for(uint x = 0; x < FreeImage_GetWidth(dib); x++) {
-                grid->valueAtIndex(x,y) = bits[x];
+                grid->valueAtIndex(x,y) = (!std::isfinite(bits[x]) || bits[x] == noDataFloat()) ? noDataFloat() : bits[x];
             }
         }
         return;

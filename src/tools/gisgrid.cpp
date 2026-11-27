@@ -18,6 +18,7 @@
 ********************************************************************************************/
 
 #include "gisgrid.h"
+#include <cmath>
 #include <stdexcept>
 #include "helper.h"
 
@@ -99,7 +100,7 @@ bool GisGrid::loadFromFile(const QString &fileName) {
     for (int i = 0; i<mDataSize; ++i, ++p, ++src) {
         // copy data, but handle NULL values in the way that for GisGrids
         // null is represented as -1.
-        *p = temp_grid.isNull(*src) ? -1. :  *src;
+        *p = (temp_grid.isNull(*src) || !std::isfinite(*src)) ? -1. : *src;
     }
 
     return true;

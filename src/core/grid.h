@@ -23,6 +23,8 @@
 #include <QtCore>
 
 
+#include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <limits>
 //#include <cstring>
@@ -1003,7 +1005,8 @@ bool Grid<T>::loadGridFromFile(const QString &fileName)
             continue;
         }
         key=line.left(line.indexOf(' ')).toLower();
-        if (key.length()>0 && (key.at(0).isNumber() || key.at(0)=='-')) {
+        if (key.length()>0 && (key.at(0).isNumber() || key.at(0)=='-' || key.at(0)=='+' || key.at(0)=='.'
+                               || key=="nan" || key=="na")) {
             header=false;
         } else {
             value = line.mid(line.indexOf(' ')).toDouble();
@@ -1017,8 +1020,11 @@ bool Grid<T>::loadGridFromFile(const QString &fileName)
                 oy = value;
             else if (key=="cellsize")
                 cellsize = value;
-            else if (key=="nodata_value")
-                no_data_val=value;
+            else if (key=="nodata_value") {
+                bool ok = false;
+                double nd = line.mid(line.indexOf(' ')).trimmed().toDouble(&ok);
+                no_data_val = (!ok || !std::isfinite(nd)) ? std::numeric_limits<double>::quiet_NaN() : nd;
+            }
             else
                 throw IException( QString("GISGrid: invalid key %1.").arg(key));
             pos++;
@@ -1055,12 +1061,12 @@ bool Grid<T>::loadGridFromFile(const QString &fileName)
             while (*p && strchr(" \r\n\t", *p))
                 p++;
             if (*p) {
-                value = atof(p);
-                if (value==no_data_val)
-                    value = nullValue();
-
-                // write value
-                valueAtIndex(j,i) = value;
+                char *endptr = nullptr;
+                value = std::strtod(p, &endptr);
+                if (endptr == p || !std::isfinite(value) || value == no_data_val)
+                    valueAtIndex(j,i) = nullValue();
+                else
+                    valueAtIndex(j,i) = static_cast<T>(value);
                 // skip whitespaces
                 while (*p && !strchr(" \r\n\t", *p))
                     p++;
