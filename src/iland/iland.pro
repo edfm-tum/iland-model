@@ -12,7 +12,6 @@ QT += quick
 
 TARGET = iland
 TEMPLATE = app
-CONFIG += precompile_header
 
 INCLUDEPATH += ../iland
 

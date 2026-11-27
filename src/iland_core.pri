@@ -83,14 +83,23 @@ linux-icc*: {
 
 DEFINES += NO_DEBUG_MSGS QT_NO_FOREACH
 
+# --- Precompiled Headers & ccache ---
+CONFIG += precompile_header
+PRECOMPILED_HEADER = $$PWD/iland_pch.h
+HEADERS += $$PWD/iland_pch.h
+
+unix:!no_ccache {
+    CCACHE_BIN = $$system(command -v ccache 2>/dev/null)
+    !isEmpty(CCACHE_BIN) {
+        CCACHE_SLOPPINESS += include_file_mtime include_file_ctime
+        CONFIG += ccache
+        gcc:!clang: QMAKE_CXXFLAGS += -fpch-preprocess
+        clang:      QMAKE_CXXFLAGS += -fno-pch-timestamp
+    }
+}
+
 # --- Version & Build Info Generation ---
 GIT_DIR = $$PWD
-
-defineReplace(addStringDefine) {
-    VAR_NAME = $$1
-    VAR_VAL  = $$2
-    return($$quote($$VAR_NAME=\\\"$$VAR_VAL\\\"))
-}
 
 win32 {
     BUILD_TIMESTAMP = $$system(powershell -noprofile -command "(Get-Date).ToString('yyyy-MM-dd_HH-mm-ss')")
@@ -103,9 +112,17 @@ win32 {
     GIT_BRANCH = $$system(git -C "$$GIT_DIR" rev-parse --abbrev-ref HEAD)
 }
 
-DEFINES += $$addStringDefine(GIT_HASH, $$GIT_HASH)
-DEFINES += $$addStringDefine(GIT_BRANCH, $$GIT_BRANCH)
-DEFINES += $$addStringDefine(BUILD_TIMESTAMP, $$BUILD_TIMESTAMP)
+# Write metadata into build_info.h so changing BUILD_TIMESTAMP only rebuilds version.cpp (preserves ccache hits).
+BUILD_INFO_CONTENT = \
+    "$${LITERAL_HASH}ifndef ILAND_BUILD_INFO_H" \
+    "$${LITERAL_HASH}define ILAND_BUILD_INFO_H" \
+    "$${LITERAL_HASH}define GIT_HASH \"$$GIT_HASH\"" \
+    "$${LITERAL_HASH}define GIT_BRANCH \"$$GIT_BRANCH\"" \
+    "$${LITERAL_HASH}define BUILD_TIMESTAMP \"$$BUILD_TIMESTAMP\"" \
+    "$${LITERAL_HASH}endif"
+write_file($$OUT_PWD/build_info.h, BUILD_INFO_CONTENT)
+INCLUDEPATH += $$OUT_PWD
+QMAKE_DISTCLEAN += $$OUT_PWD/build_info.h
 
 # --- Shared Engine Sources ---
 SOURCES += \

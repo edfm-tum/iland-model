@@ -20,6 +20,17 @@
 
 #include <QString>
 #include <QRegularExpression>
+#include "build_info.h"
+
+#ifndef GIT_HASH
+#define GIT_HASH "unknown"
+#endif
+#ifndef GIT_BRANCH
+#define GIT_BRANCH "unknown"
+#endif
+#ifndef BUILD_TIMESTAMP
+#define BUILD_TIMESTAMP "unknown"
+#endif
 
 static const char *version = "2.2.dev";
 const char *currentVersion(){ return version;}
