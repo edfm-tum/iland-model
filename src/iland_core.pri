@@ -136,6 +136,7 @@ SOURCES += \
     $$PWD/core/speciesset.cpp \
     $$PWD/core/stamp.cpp \
     $$PWD/core/stampcontainer.cpp \
+    $$PWD/core/standinitgrids.cpp \
     $$PWD/core/standloader.cpp \
     $$PWD/core/standstatistics.cpp \
     $$PWD/core/svdstate.cpp \
@@ -268,6 +269,7 @@ HEADERS += \
     $$PWD/core/speciesset.h \
     $$PWD/core/stamp.h \
     $$PWD/core/stampcontainer.h \
+    $$PWD/core/standinitgrids.h \
     $$PWD/core/standloader.h \
     $$PWD/core/standstatistics.h \
     $$PWD/core/svdstate.h \

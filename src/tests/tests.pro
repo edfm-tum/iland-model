@@ -22,7 +22,8 @@ SOURCES += \
     test_data_stats.cpp \
     test_random_stamps.cpp \
     test_core_entities.cpp \
-    test_script_engine.cpp
+    test_script_engine.cpp \
+    test_standloader.cpp
 
 HEADERS += \
     test_expression.h \
@@ -31,4 +32,5 @@ HEADERS += \
     test_data_stats.h \
     test_random_stamps.h \
     test_core_entities.h \
-    test_script_engine.h
+    test_script_engine.h \
+    test_standloader.h

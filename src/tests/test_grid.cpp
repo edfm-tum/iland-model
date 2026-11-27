@@ -178,6 +178,51 @@ void TestGrid::asciiRasterRoundTrip()
     QVERIFY(std::abs(loaded.constValueAtIndex(1, 0) - 12.5f) < 1e-5f);
     QVERIFY2(loaded.isNull(loaded.constValueAtIndex(2, 1)),
              "NODATA cell must survive ESRI ASCII export/import as Grid::nullValue()");
+
+    // Regression check for R terra::writeRaster ASCII output with NODATA_value nan and nan/NA cells
+    const QString nanAscPath = tmpDir.filePath("terra_nan_grid.asc");
+    {
+        QFile f(nanAscPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream ts(&f);
+        ts << "ncols 4\n"
+           << "nrows 2\n"
+           << "xllcorner 0\n"
+           << "yllcorner 0\n"
+           << "cellsize 10\n"
+           << "NODATA_value nan\n"
+           << "nan 8.0 0 NA\n"
+           << "16 nan 5 0\n";
+    }
+
+    FloatGrid nanFloat;
+    QVERIFY(nanFloat.loadGridFromFile(nanAscPath));
+    QCOMPARE(nanFloat.sizeX(), 4);
+    QCOMPARE(nanFloat.sizeY(), 2);
+    QVERIFY(nanFloat.isNull(nanFloat.constValueAtIndex(0, 1)));
+    QVERIFY(std::abs(nanFloat.constValueAtIndex(1, 1) - 8.0f) < 1e-5f);
+    QVERIFY(std::abs(nanFloat.constValueAtIndex(2, 1) - 0.0f) < 1e-5f);
+    QVERIFY(nanFloat.isNull(nanFloat.constValueAtIndex(3, 1)));
+    QVERIFY(std::abs(nanFloat.constValueAtIndex(0, 0) - 16.0f) < 1e-5f);
+    QVERIFY(nanFloat.isNull(nanFloat.constValueAtIndex(1, 0)));
+    QVERIFY(std::abs(nanFloat.constValueAtIndex(2, 0) - 5.0f) < 1e-5f);
+    QVERIFY(std::abs(nanFloat.constValueAtIndex(3, 0) - 0.0f) < 1e-5f);
+
+    Grid<int> nanInt;
+    QVERIFY(nanInt.loadGridFromFile(nanAscPath));
+    QVERIFY(nanInt.isNull(nanInt.constValueAtIndex(0, 1)));
+    QCOMPARE(nanInt.constValueAtIndex(1, 1), 8);
+    QCOMPARE(nanInt.constValueAtIndex(2, 1), 0);
+    QVERIFY(nanInt.isNull(nanInt.constValueAtIndex(3, 1)));
+
+    GisGrid nanGis;
+    QVERIFY(nanGis.loadFromFile(nanAscPath));
+    QCOMPARE(nanGis.value(QPointF(5.0, 15.0)), -1.0);
+    QCOMPARE(nanGis.value(QPointF(15.0, 15.0)), 8.0);
+    QCOMPARE(nanGis.value(QPointF(25.0, 15.0)), 0.0);
+    QCOMPARE(nanGis.value(QPointF(35.0, 15.0)), -1.0);
+    QCOMPARE(nanGis.value(QPointF(5.0, 5.0)), 16.0);
+    QCOMPARE(nanGis.value(QPointF(15.0, 5.0)), -1.0);
 }
 
 namespace {

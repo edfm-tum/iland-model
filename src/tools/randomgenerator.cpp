@@ -114,6 +114,7 @@ inline void RGenerators::seed(unsigned int oneSeed)
 
 // This prevents the recursive call loop: instance() -> constructor -> seed() -> instance().
 RandomGenerator::RandomGenerator()
+    : mBuffer(std::make_unique<unsigned int[]>(RANDOMGENERATORSIZE + 5))
 {
     // Auto-seed: Needs to be unique per thread!
     // We mix high-resolution time with the memory address of this thread-local instance.

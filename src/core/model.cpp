@@ -587,7 +587,7 @@ void Model::loadProject()
     RandomGenerator::setup(RandomGenerator::ergMersenneTwister, seed); // use the MersenneTwister as default
     // linearization of expressions: if true *and* linearize() is explicitely called, then
     // function results will be cached over a defined range of values.
-    bool do_linearization = xml.valueBool("system.settings.expressionLinearizationEnabled", false);
+    bool do_linearization = xml.valueBool("system.settings.expressionLinearizationEnabled", true);
     Expression::setLinearizationEnabled(do_linearization);
     if (do_linearization)
         qDebug() << "The linearization of expressions is enabled (performance optimization).";

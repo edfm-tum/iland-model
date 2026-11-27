@@ -97,7 +97,7 @@ system.settings.debugOutputAutoSave = boolean|true|Debug output autosave|If chec
 gui.layout = group|Random seed
 system.settings.randomSeed = numeric|0|Random seed|Non-zero values are used as the seed for the random number generator. This results in a reproducible series of (pseudo)-random numbers. Empty or 0 causes different random numbers for each run and therefore stochastic variation between runs. Note: this does not work when multi threading is enabled. Default value is 0.|simple
 gui.layout = group|Performance settings
-system.settings.expressionLinearizationEnabled = boolean|false|Expression Linearization|If checked, specific expressions (user defined formulas, e.g. for light response) use a interpolation approach to increase the calculation performance.|advanced
+system.settings.expressionLinearizationEnabled = boolean|true|Expression Linearization|If checked, specific expressions (user defined formulas, e.g. for light response) use a interpolation approach to increase the calculation performance.|advanced
 system.settings.responsive = boolean|true|Responsive|If checked, iLand is more responsive during lengthy calculations (i.e. the user interface freezes less frequently)|advanced
 
 gui.layout = group|Parameter|Other technical parameters (Note: from the section "model.parameter" of the project file)
@@ -212,12 +212,25 @@ model.initialization.file = file|path to initialization file|File|Path of the in
 model.initialization.saplingFile = file|path to sapling file|Sapling File|Path of the initialization file for saplings (see initialize trees). If blank, no saplings are loaded.|simple
 model.initialization.mapFileName = file|file for init and matching stands|Map File Name|When using the 'map' mode, the matching of stands and init files is defined in this file.|simple
 model.initialization.randomFunction = string|function expression|Random Function|Defines the function (as an expression) used when estimating positions for individual trees (for init files of type distribution).|advanced
+model.initialization.stockingCap = numeric|1.2|Stocking cap|Base Reineke relative stocking threshold (1.0 = full self-thinning line) on a 10m pixel above which excess trees smoothly spill over to neighboring pixels (0 = disable cap). Default: 1.2.|advanced
 
 gui.layout = group|Height Grid|Constrain initalization with height data from remote sensing https://iland-model.org/initialize-trees#Using_LIDAR_based_maximum_tree_heights
 model.initialization.heightGrid.enabled = boolean|false|Enable|If true, the top height grid is used.|simple
-model.initialization.heightGrid.fileName = file|default system.path.init|File name|the ESRI ASCII file that holds the tree top heights (default path is system.path.init).|simple
-model.initialization.heightGrid.maxTries = numeric|10|Max. tries|The maximum number of attempts to find a suitable cell for a tree (default: 10).|simple
+model.initialization.heightGrid.fileName = file|default system.path.init|File name|the GeoTIFF (.tif) or ESRI ASCII (.asc) file that holds the tree top heights (default path is system.path.init).|simple
+model.initialization.heightGrid.maxTries = numeric|10|Max. tries|Legacy maximum number of attempts to find a suitable cell for a tree (unused in weighted mode).|advanced
 model.initialization.heightGrid.fitFormula = string|polygon(x,0,0,0.8,1,1.1,1,1.25,0)|Fit formula|Equation that estimates the suitability of a target 10m cell based on the relative height of the tree compared to the top canopy height. default: polygon(x, 0,0, 0.8,1, 1.1, 1, 1.25,0).|simple
+
+gui.layout = group|Species Grid|Constrain initialization with a 10m remote-sensing tree species map
+model.initialization.speciesGrid.enabled = boolean|false|Enable|If true, a 10m species grid and species affinity matrix are used during stand initialization.|simple
+model.initialization.speciesGrid.fileName = file|default system.path.init|File name|Categorical 10m raster (.tif or .asc) holding remote-sensing tree species class codes.|simple
+model.initialization.speciesGrid.mappingFileName = file|default system.path.init|Mapping file|CSV affinity matrix mapping iLand species (rows) to RS species classes (columns), including a 'code' row mapping columns to raster integer codes.|simple
+model.initialization.speciesGrid.canopyWeightFormula = function|polygon(x, 0.3,0, 0.7,1)|Canopy weight formula|Expression in [0..1] specifying how strongly the RS species map applies as a function of relative tree height (h / h_ref). Trees below the canopy receive attenuated species-map weights.|simple
+model.initialization.speciesGrid.normalizeOrphanClasses = boolean|true|Normalize orphan classes|If true, RS class columns whose exact species is absent from a stand's tree list are normalized to the best-matching species present in that stand to avoid artificial low-density gaps.|advanced
+
+gui.layout = group|Saplings|Global placement rules for sapling initialization (applied after initial LIF calculation)
+model.initialization.saplings.lightFormula = function|polygon(x, 0,0.05, 0.1,0.7, 0.4,1)|Light suitability formula|Expression in [0..1] mapping species light response (f_light) on each 2m cell to sapling placement suitability. Leave empty to disable global light-based placement (legacy mode).|simple
+model.initialization.saplings.seedSourceWeight = numeric|0.45|Seed source baseline|Relative weight (0..1] for cells outside the 3x3 (10m) neighborhood of adult conspecific trees. Set to 1.0 to disable seed-source affinity.|simple
+model.initialization.saplings.maxRepresentedStems = numeric|10000|Max represented stems/ha|Upper cap on represented stems per hectare per full 2x2m cover when converting sapling counts to cohorts (prevents Reineke explosion for small seedlings). Set to 0 for legacy uncapped Reineke.|simple
 
 gui.layout = layout|hl
 gui.layout = group|Snags|This provides initial values for snag pools

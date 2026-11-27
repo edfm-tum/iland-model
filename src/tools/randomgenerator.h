@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cmath>
+#include <memory>
 #include <vector>
 #include <random> // Used for initial seeding only
 
@@ -81,7 +82,7 @@ public:
 private:
     // --- Instance Members (No longer static) ---
     // Each thread has its own buffer and state.
-    unsigned int mBuffer[RANDOMGENERATORSIZE + 5];
+    std::unique_ptr<unsigned int[]> mBuffer;
     int mIndex = RANDOMGENERATORSIZE + 1; // Force refill on first use
     int mRotationCount = 0;
     int mRefillCounter = 0;

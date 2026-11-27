@@ -29,6 +29,7 @@
 #include "test_grid.h"
 #include "test_random_stamps.h"
 #include "test_script_engine.h"
+#include "test_standloader.h"
 #include "test_xmlhelper.h"
 
 namespace {
@@ -53,6 +54,7 @@ int main(int argc, char *argv[])
     TestRandomStamps testRandomStamps;
     TestCoreEntities testCoreEntities;
     TestScriptEngine testScriptEngine;
+    TestStandLoader testStandLoader;
 
     const QVector<SuiteEntry> suites = {
         {"TestExpression",   &testExpression},
@@ -62,6 +64,7 @@ int main(int argc, char *argv[])
         {"TestRandomStamps", &testRandomStamps},
         {"TestCoreEntities", &testCoreEntities},
         {"TestScriptEngine", &testScriptEngine},
+        {"TestStandLoader",  &testStandLoader},
     };
 
     const QStringList args = app.arguments();

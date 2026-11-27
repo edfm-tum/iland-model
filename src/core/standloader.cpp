@@ -19,14 +19,23 @@
 #include "global.h"
 #include "standloader.h"
 
+#include <QElapsedTimer>
+#include <QMap>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <random>
 #include <utility>
-
 
 #include "grid.h"
 #include "model.h"
 #include "resourceunit.h"
+#include "resourceunitspecies.h"
+#include "saplings.h"
 #include "speciesset.h"
 #include "species.h"
+#include "threadrunner.h"
 
 #include "helper.h"
 #include "random.h"
@@ -42,7 +51,7 @@
     @ingroup tools
     loads (initializes) trees for a "stand" from various sources.
     StandLoader initializes trees on the landscape. It reads (usually) from text files, creates the
-    trees and distributes the trees on the landscape (on the ResoureceUnit or on a stand defined by a grid).
+    trees and distributes the trees on the landscape (on the ResourceUnit or on a stand defined by a grid).
 
     See https://iland-model.org/initialize+trees
   */
@@ -50,20 +59,214 @@
 static QVector<int> picusSpeciesIds = QVector<int>() << 0 << 1 << 17;
 static QStringList iLandSpeciesIds = QStringList() << "piab" << "piab" << "fasy";
 
-StandLoader::~StandLoader()
+namespace {
+
+// evenlist / unevenlist: tentative order of pixel-indices (within a 5x5 grid) used as tree positions.
+// e.g. 12 = centerpixel, 0: upper left corner, ...
+const int evenlist[25] = { 12, 6, 18, 16, 8, 22, 2, 10, 14, 0, 24, 20, 4,
+                           1, 13, 15, 19, 21, 3, 7, 11, 17, 23, 5, 9 };
+const int unevenlist[25] = { 11, 13, 7, 17, 1, 19, 5, 21, 9, 23, 3, 15,
+                             6, 18, 2, 10, 4, 24, 12, 0, 8, 14, 20, 22, 16 };
+
+struct SInitPixel
 {
-    if (mRandom)
-        delete mRandom;
-    if (mHeightGridResponse)
-        delete mHeightGridResponse;
-    if (mInitHeightGrid)
-        delete mInitHeightGrid;
+    double basal_area;          // accumulated basal area
+    QPoint pixelOffset;         // location of the pixel (10m)
+    ResourceUnit *resource_unit;// pointer to the resource unit the pixel belongs to
+    bool locked;                // pixel is dedicated to a single species
+    SInitPixel() : basal_area(0.), resource_unit(nullptr), locked(false) {}
+};
+
+bool sortPairLessThan(const QPair<int, double> &s1, const QPair<int, double> &s2)
+{
+    return s1.second < s2.second;
 }
 
+bool sortInitPixelLessThan(const SInitPixel &s1, const SInitPixel &s2)
+{
+    return s1.basal_area < s2.basal_area;
+}
+
+bool sortInitPixelUnlocked(const SInitPixel &s1, const SInitPixel &s2)
+{
+    return !s1.locked && s2.locked;
+}
+
+struct PreGenTree
+{
+    Species *species = nullptr;
+    int localSpIdx = 0;
+    float dbh = 0.f;
+    float height = 0.f;
+    int age = 0;
+    double density = 0.0;
+    double reinekeLoad = 0.0;
+};
+
+struct BinGroupKey
+{
+    int localSpIdx = 0;
+    double density = 0.0;
+    bool operator==(const BinGroupKey &other) const
+    {
+        return localSpIdx == other.localSpIdx && std::abs(density - other.density) < 1e-9;
+    }
+};
+
+inline double sampleUniform01(std::mt19937 &rng)
+{
+    return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
+}
+
+inline int sampleSubPixelIndex(int cellTreeCount, int &seqIdx, unsigned int &bits, std::mt19937 &rng)
+{
+    // for large number of trees: just walk along the sequence
+    if (cellTreeCount > 18) {
+        seqIdx = (seqIdx + 1) % 25;
+        return seqIdx;
+    }
+    int stop = 1000;
+    int index = 0;
+    do {
+        // sample an index ( rnd()^2 -> 50% chance for an the first 7 slots )
+        double r = sampleUniform01(rng);
+        index = limit(static_cast<int>(25 * r * r), 0, 24);
+    } while (isBitSet(bits, index) && stop--);
+    if (!stop)
+        qDebug() << "executeiLandInit: found no free bit.";
+    setBit(bits, index, true);
+    return index;
+}
+
+} // namespace
+
+StandLoader::StandLoader(Model *model)
+    : mModel(model),
+      mRandom(nullptr),
+      mCurrentMap(nullptr),
+      mHeightGridTries(10),
+      mStockingCap(1.2),
+      mNormalizeOrphanClasses(true),
+      mSaplingSeedWeight(0.45),
+      mSaplingMaxReprStems(10000.0),
+      mSaplingOptionsReady(false)
+{
+}
+
+StandLoader::~StandLoader()
+{
+    delete mRandom;
+}
+
+void StandLoader::setInitHeightGrid(const MapGrid *height_grid)
+{
+    if (!height_grid || !height_grid->isValid()) {
+        mInitHeightGrid.reset();
+        return;
+    }
+    auto grid = std::make_unique<InitHeightGrid>();
+    if (!grid->loadFromMapGrid(*height_grid))
+        return;
+    mInitHeightGrid = std::move(grid);
+    if (!mHeightGridResponse) {
+        mHeightGridResponse = std::make_unique<Expression>(QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)"));
+        prepareTreeExpressions();
+    }
+}
+
+void StandLoader::setInitHeightGrid(std::unique_ptr<InitHeightGrid> height_grid, const QString &fitFormula)
+{
+    mInitHeightGrid = std::move(height_grid);
+    QString exprStr = fitFormula.isEmpty() ? QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)") : fitFormula;
+    mHeightGridResponse = std::make_unique<Expression>(exprStr);
+    prepareTreeExpressions();
+}
+
+void StandLoader::setInitSpeciesGrid(std::unique_ptr<InitSpeciesGrid> species_grid,
+                                     const QString &canopyFormula,
+                                     bool normalizeOrphans)
+{
+    mInitSpeciesGrid = std::move(species_grid);
+    mNormalizeOrphanClasses = normalizeOrphans;
+    QString exprStr = canopyFormula.isEmpty() ? QStringLiteral("polygon(x, 0.3,0, 0.7,1)") : canopyFormula;
+    mCanopyWeightResponse = std::make_unique<Expression>(exprStr);
+    prepareTreeExpressions();
+}
+
+void StandLoader::setSaplingOptions(const QString &lightFormula, double seedSourceWeight, double maxRepresentedStems)
+{
+    if (lightFormula.trimmed().isEmpty()) {
+        mSaplingLightResponse.reset();
+    } else {
+        mSaplingLightResponse = std::make_unique<Expression>(lightFormula.trimmed());
+        mSaplingLightResponse->setStrict(false);
+        mSaplingLightResponse->parse();
+        mSaplingLightResponse->linearize(0., 1.);
+        mSaplingLightResponse->calculate(0.);
+    }
+    mSaplingSeedWeight = std::clamp(seedSourceWeight, 0.0, 1.0);
+    mSaplingMaxReprStems = std::max(0.0, maxRepresentedStems);
+
+    if (mModel && mModel->speciesSet()) {
+        SpeciesSet *set = mModel->speciesSet();
+        set->lightResponse(0.5, 1.0);
+        set->lightResponse(0.5, 5.0);
+        set->LRIcorrection(0.5, 0.5);
+    }
+    mSaplingOptionsReady = true;
+}
+
+void StandLoader::prepareTreeExpressions()
+{
+    if (mHeightGridResponse) {
+        mHeightGridResponse->setStrict(false);
+        mHeightGridResponse->parse();
+        mHeightGridResponse->linearize(0., 2.);
+        mHeightGridResponse->calculate(0.);
+    }
+    if (mCanopyWeightResponse) {
+        mCanopyWeightResponse->setStrict(false);
+        mCanopyWeightResponse->parse();
+        mCanopyWeightResponse->linearize(0., 1.5);
+        mCanopyWeightResponse->calculate(0.);
+    }
+}
+
+void StandLoader::prepareLegacyPdfCdf()
+{
+    mLegacyPdfCdf.resize(100);
+    if (!mRandom) {
+        for (int k = 0; k < 100; ++k)
+            mLegacyPdfCdf[static_cast<size_t>(k)] = (k + 1) * 0.01;
+        return;
+    }
+    for (int k = 0; k < 100; ++k) {
+        mLegacyPdfCdf[static_cast<size_t>(k)] = mRandom->getProbOfRange(0.0, (k + 1) * 0.01);
+    }
+    mLegacyPdfCdf[99] = 1.0;
+}
+
+void StandLoader::prepareSaplingOptions(const XmlHelper *xmlOpt)
+{
+    if (mSaplingOptionsReady)
+        return;
+
+    XmlHelper localXml(GlobalSettings::instance()->settings().node("model.initialization"));
+    const XmlHelper &xml = xmlOpt ? *xmlOpt : localXml;
+
+    QString lightFormula = QStringLiteral("polygon(x, 0,0.05, 0.1,0.7, 0.4,1)");
+    if (xml.hasNode("saplings.lightFormula")) {
+        lightFormula = xml.node("saplings.lightFormula").text().trimmed();
+    }
+    double seedWeight = xml.valueDouble("saplings.seedSourceWeight", 0.45, false);
+    double maxStems = xml.valueDouble("saplings.maxRepresentedStems", 10000.0, false);
+
+    setSaplingOptions(lightFormula, seedWeight, maxStems);
+}
 
 void StandLoader::copyTrees()
 {
-    // we assume that all stands are equal, so wie simply COPY the trees and modify them afterwards
+    // we assume that all stands are equal, so we simply COPY the trees and modify them afterwards
     const Grid<ResourceUnit*> &ruGrid=mModel->RUgrid();
     ResourceUnit **p = ruGrid.begin();
     if (!p)
@@ -92,46 +295,73 @@ void StandLoader::processInit()
 
     QString copy_mode = xml.value("mode", "copy");
     QString type = xml.value("type", "");
-    QString  fileName = xml.value("file", "");
+    QString fileName = xml.value("file", "");
 
     bool height_grid_enabled = xml.valueBool("heightGrid.enabled", false);
-    mHeightGridTries = xml.valueInt("heightGrid.maxTries", 10);
-    mInitHeightGrid = nullptr;
-    //QScopedPointer<const MapGrid> height_grid; // use a QScopedPointer to guarantee that the resource is freed at the end of the processInit() function
-    const MapGrid *height_grid;
+    mHeightGridTries = xml.valueInt("heightGrid.maxTries", 10, false);
+    mStockingCap = xml.valueDouble("stockingCap", 1.2, false);
+    mInitHeightGrid.reset();
+    mInitSpeciesGrid.reset();
+    mHeightGridResponse.reset();
+    mCanopyWeightResponse.reset();
+    mStandTopHeights.clear();
+
     if (height_grid_enabled) {
-        QString init_height_grid_file = GlobalSettings::instance()->path(xml.value("heightGrid.fileName"), "init");
+        QString init_height_grid_file = g->path(xml.value("heightGrid.fileName"), "init");
         qDebug() << "initialization: using predefined tree heights map" << init_height_grid_file;
 
-        height_grid = new MapGrid(init_height_grid_file, false);
-        if (!height_grid->isValid()) {
-            delete height_grid;
+        auto height_grid = std::make_unique<InitHeightGrid>();
+        if (!height_grid->loadFromFile(init_height_grid_file) || !height_grid->isValid()) {
             throw IException(QString("Error when loading grid with tree heights for stand initalization: file %1 not found or not valid.").arg(init_height_grid_file));
         }
-        mInitHeightGrid = height_grid;
+        mInitHeightGrid = std::move(height_grid);
 
-        QString expr=xml.value("heightGrid.fitFormula", "polygon(x, 0,0, 0.8,1, 1.1, 1, 1.25,0)");
-        mHeightGridResponse = new Expression(expr);
-        mHeightGridResponse->linearize(0., 2.);
+        QString expr = xml.value("heightGrid.fitFormula", "polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)");
+        mHeightGridResponse = std::make_unique<Expression>(expr);
+    }
+
+    bool species_grid_enabled = xml.valueBool("speciesGrid.enabled", false, false);
+    if (species_grid_enabled) {
+        QString sp_grid_file_raw = xml.value("speciesGrid.fileName", "", false);
+        QString sp_map_file_raw = xml.value("speciesGrid.mappingFileName", "", false);
+        if (sp_grid_file_raw.isEmpty() || sp_map_file_raw.isEmpty()) {
+            throw IException("Stand-Initialization: speciesGrid.enabled is true, but speciesGrid.fileName or speciesGrid.mappingFileName is empty.");
+        }
+        QString sp_grid_file = g->path(sp_grid_file_raw, "init");
+        QString sp_map_file = g->path(sp_map_file_raw, "init");
+        qDebug() << "initialization: using RS species map" << sp_grid_file << "with mapping" << sp_map_file;
+
+        auto sp_grid = std::make_unique<InitSpeciesGrid>();
+        sp_grid->loadMapping(sp_map_file, g->model()->speciesSet());
+        if (!sp_grid->loadRaster(sp_grid_file) || !sp_grid->isValid()) {
+            throw IException(QString("Error when loading species grid for stand initialization: file %1 not found or not valid.").arg(sp_grid_file));
+        }
+        mInitSpeciesGrid = std::move(sp_grid);
+
+        QString canopyExpr = xml.value("speciesGrid.canopyWeightFormula", "polygon(x, 0.3,0, 0.7,1)", false);
+        mCanopyWeightResponse = std::make_unique<Expression>(canopyExpr);
+        mNormalizeOrphanClasses = xml.valueBool("speciesGrid.normalizeOrphanClasses", true, false);
+    }
+
+    prepareTreeExpressions();
+
+    if (g->model()->heightGrid() && g->model()->speciesSet()) {
+        mAdultSpeciesGrid.setup(g->model()->heightGrid()->metricRect(),
+                                g->model()->heightGrid()->cellsize(),
+                                g->model()->speciesSet()->count());
     }
 
     Tree::resetStatistics();
 
     // one global init-file for the whole area:
-    if (copy_mode=="single") {
-        // useful for 1ha simulations only...
-        //if (GlobalSettings::instance()->model()->ruList().size()>1)
-        //    throw IException("Error initialization: 'mode' is 'single' but more than one resource unit is simulated (consider using another 'mode').");
-        // -> is now ok for multiple resource units in a single file
-
+    if (copy_mode == "single") {
         loadInitFile(fileName, type);
         evaluateDebugTrees();
         return;
     }
 
-
     // call a single tree init for each resource unit
-    if (copy_mode=="unit") {
+    if (copy_mode == "unit") {
         for (const ResourceUnit *const_ru : g->model()->ruList()) {
             ResourceUnit *ru = const_cast<ResourceUnit*>(const_ru);
             // set environment
@@ -148,82 +378,147 @@ void StandLoader::processInit()
     }
 
     // map-modus: load a init file for each "polygon" in the standgrid
-    if (copy_mode=="map") {
+    if (copy_mode == "map") {
         if (!g->model()->standGrid() || !g->model()->standGrid()->isValid())
             throw IException(QString("Stand-Initialization: model.initialization.mode is 'map' but there is no valid stand grid defined (model.world.standGrid)"));
-        QString map_file_name = GlobalSettings::instance()->path(xml.value("mapFileName"), "init");
+        QString map_file_name = g->path(xml.value("mapFileName"), "init");
 
         CSVFile map_file(map_file_name);
-        if (map_file.rowCount()==0)
+        if (map_file.rowCount() == 0)
             throw IException(QString("Stand-Initialization: the map file %1 is empty or missing!").arg(map_file_name));
         int ikey = map_file.columnIndex("id");
         int ivalue = map_file.columnIndex("filename");
-        if (ikey<0 || ivalue<0)
+        if (ikey < 0 || ivalue < 0)
             throw IException(QString("Stand-Initialization: the map file %1 does not contain the mandatory columns 'id' and 'filename'!").arg(map_file_name));
         QString file_name;
-        for (int i=0;i<map_file.rowCount();i++) {
+        for (int i = 0; i < map_file.rowCount(); i++) {
             int key = map_file.value(i, ikey).toInt();
-            if (key>0) {
+            if (key > 0) {
                 file_name = map_file.value(i, ivalue).toString();
                 if (logLevelInfo()) qDebug() << "loading" << file_name << "for grid id" << key;
                 if (!file_name.isEmpty())
                     loadInitFile(file_name, type, key, nullptr);
             }
         }
-        mInitHeightGrid = nullptr;
         evaluateDebugTrees();
         return;
     }
 
     // standgrid mode: load one large init file
-    if (copy_mode=="standgrid") {
+    if (copy_mode == "standgrid") {
         if (fileName.isEmpty()) {
             qDebug() << "Stand initialization: no file specifed, starting with bare ground.";
             return;
         }
-        fileName = GlobalSettings::instance()->path(fileName, "init");
+        fileName = g->path(fileName, "init");
 
         if (!QFile::exists(fileName))
             throw IException(QString("load-ini-file: file '%1' does not exist.").arg(fileName));
         QStringList content = Helper::loadTextFileLines(fileName);
-        // this processes the init file (also does the checking) and
-        // stores in a QHash datastrucutre
         parseInitFile(content, fileName);
 
         // setup the random distribution
         QString density_func = xml.value("randomFunction", "1-x^2");
-        if (logLevelInfo())  qDebug() << "density function:" << density_func;
-        if (!mRandom || (mRandom->densityFunction()!= density_func)) {
-            if (mRandom)
-                delete mRandom;
-            mRandom=new RandomCustomPDF(density_func);
+        if (logLevelInfo()) qDebug() << "density function:" << density_func;
+        if (!mRandom || (mRandom->densityFunction() != density_func)) {
+            delete mRandom;
+            mRandom = new RandomCustomPDF(density_func);
             if (logLevelInfo()) qDebug() << "new probabilty density function:" << density_func;
         }
+        prepareLegacyPdfCdf();
 
         if (mStandInitItems.isEmpty()) {
             qDebug() << "Initialize trees ('standgrid'-mode): no items to process (empty landscape)(no 'stand_id' column present?).";
             return;
-            //throw IException("StandLoader::processInit: 'mode' is 'standgrid' but the init file is either empty or contains no 'stand_id'-column.");
         }
-        QHash<int, QVector<InitFileItem> >::const_iterator it = mStandInitItems.constBegin();
-        int counter = 0;
-        while (it!=mStandInitItems.constEnd()) {
-            mInitItems = it.value(); // copy the items...
-            executeiLandInitStand(it.key());
-            ++it;
-            DebugTimer::checkResponsiveness(counter, 100);
+
+        QElapsedTimer timer;
+        timer.start();
+
+        QList<int> standIds = mStandInitItems.keys();
+        std::sort(standIds.begin(), standIds.end());
+
+        const uint32_t masterSeed = static_cast<uint32_t>(RandomGenerator::randInt());
+        QVector<StandTreeJob> jobs(standIds.size());
+        QVector<StandTreeJob*> jobPtrs(standIds.size());
+        for (int i = 0; i < standIds.size(); ++i) {
+            jobs[i].standId = standIds[i];
+            jobs[i].items = &mStandInitItems[standIds[i]];
+            jobs[i].seed = StandInitMath::mixStandSeed(masterSeed, standIds[i]);
+            jobPtrs[i] = &jobs[i];
         }
-        qDebug() << "finished setup of trees.";
+
+        const bool useWeighted = (mInitHeightGrid || mInitSpeciesGrid);
+        auto worker = [this, useWeighted](StandTreeJob *job) {
+            try {
+                bool hasDensityGt1 = false;
+                if (!mInitSpeciesGrid) {
+                    for (const InitFileItem &it : *job->items) {
+                        if (it.density > 1.0) {
+                            hasDensityGt1 = true;
+                            break;
+                        }
+                    }
+                }
+                if (useWeighted && !hasDensityGt1)
+                    computeStandTreesWeighted(*job);
+                else
+                    computeStandTreesLegacy(*job);
+            } catch (const IException &e) {
+                mModel->threadExec().throwError(e.message());
+            }
+        };
+
+        const_cast<ThreadRunner&>(mModel->threadExec()).clearErrors();
+        mModel->threadExec().run(worker, jobPtrs, false);
+        const_cast<ThreadRunner&>(mModel->threadExec()).checkErrors();
+
+        commitPlacedTrees(jobs);
+
+        StandInitStats totalStats;
+        for (const StandTreeJob &j : std::as_const(jobs)) {
+            totalStats.trees += j.stats.trees;
+            totalStats.canopyTrees += j.stats.canopyTrees;
+            totalStats.exactMatch += j.stats.exactMatch;
+            totalStats.similarMatch += j.stats.similarMatch;
+            totalStats.mismatch += j.stats.mismatch;
+            totalStats.heightFallbacks += j.stats.heightFallbacks;
+        }
+
+        if (mInitHeightGrid || mInitSpeciesGrid) {
+            QString extra;
+            if (mInitSpeciesGrid && totalStats.canopyTrees > 0) {
+                const double denom = static_cast<double>(totalStats.canopyTrees);
+                extra += QString(", canopy species match: %1% exact, %2% similar, %3% mismatch")
+                             .arg(100.0 * totalStats.exactMatch / denom, 0, 'f', 1)
+                             .arg(100.0 * totalStats.similarMatch / denom, 0, 'f', 1)
+                             .arg(100.0 * totalStats.mismatch / denom, 0, 'f', 1);
+            }
+            if (mInitHeightGrid && totalStats.trees > 0) {
+                extra += QString(", height fallbacks: %1 (%2%)")
+                             .arg(totalStats.heightFallbacks)
+                             .arg(100.0 * totalStats.heightFallbacks / totalStats.trees, 0, 'f', 1);
+            }
+            qInfo().noquote() << QString("Stand initialization: %1 stands, %2 trees placed in %3 ms%4.")
+                                     .arg(jobs.size())
+                                     .arg(totalStats.trees)
+                                     .arg(timer.elapsed())
+                                     .arg(extra);
+        } else {
+            qDebug() << "finished setup of trees:" << totalStats.trees << "trees in" << jobs.size()
+                     << "stands (" << timer.elapsed() << "ms).";
+        }
+
         evaluateDebugTrees();
         return;
-
     }
-    if (copy_mode=="snapshot") {
+
+    if (copy_mode == "snapshot") {
         // load a snapshot from a file
-        GlobalSettings::instance()->model()->setCurrentTask("loading snapshot database");
+        g->model()->setCurrentTask("loading snapshot database");
         Snapshot shot;
 
-        QString input_db = GlobalSettings::instance()->path(fileName);
+        QString input_db = g->path(fileName);
         shot.loadSnapshot(input_db);
         return;
     }
@@ -235,44 +530,123 @@ void StandLoader::processAfterInit()
     XmlHelper xml(GlobalSettings::instance()->settings().node("model.initialization"));
 
     QString mode = xml.value("mode", "copy");
-    if (mode=="standgrid" || mode=="unit" || mode=="map" || mode=="single") {
+    if (mode == "standgrid" || mode == "unit" || mode == "map" || mode == "single") {
         // load a file with saplings per polygon
-        QString  filename = xml.value("saplingFile", "");
+        QString filename = xml.value("saplingFile", "");
         if (filename.isEmpty())
             return;
-        const MapGrid *sg = GlobalSettings::instance()->model()->standGrid();
+        const MapGrid *sg = mCurrentMap ? mCurrentMap : GlobalSettings::instance()->model()->standGrid();
         if (!sg || !sg->isValid())
             throw IException("Sapling-Init: 'model.initialization.saplingFile' requires an enabled and valid stand grid (model.world.standGrid).");
         filename = GlobalSettings::instance()->path(filename, "init");
         if (!QFile::exists(filename))
             throw IException(QString("load-sapling-ini-file: file '%1' does not exist.").arg(filename));
+
         CSVFile init_file(filename);
         int istandid = init_file.columnIndex("stand_id");
-        if (istandid==-1)
+        if (istandid == -1)
             throw IException("Sapling-Init: the init file contains no 'stand_id' column.");
 
-        int stand_id = -99999;
-        int ilow = -1, ihigh = 0;
-        int total = 0; int counter=0;
-        for (int i=0;i<init_file.rowCount();++i) {
-            int row_stand = init_file.value(i, istandid).toInt();
-            if (row_stand != stand_id) {
-                if (stand_id>=0) {
-                    // process stand
-                    ihigh = i-1; // up to the last
-                    total += loadSaplingsLIF(stand_id, init_file, ilow, ihigh);
-                    DebugTimer::checkResponsiveness(counter++, 100);
+        prepareSaplingOptions(&xml);
+
+        if (!mAdultSpeciesGrid.isValid() && mSaplingSeedWeight < 1.0 && mModel && mModel->heightGrid() && mModel->speciesSet()) {
+            // set up potential seed sources (i.e. adult trees) to steer placement of saplings closer to pot. seed sources
+            mAdultSpeciesGrid.setup(mModel->heightGrid()->metricRect(),
+                                    mModel->heightGrid()->cellsize(),
+                                    mModel->speciesSet()->count());
+            for (const ResourceUnit *ru : mModel->ruList()) {
+                for (const Tree &t : ru->constTrees()) {
+                    if (t.species() && t.age() > t.species()->maturityAge())
+                        mAdultSpeciesGrid.mark(t.positionIndex() / cPxPerHeight, t.species()->index());
                 }
-                ilow = i; // mark beginning of new stand
-                stand_id = row_stand;
             }
         }
-        if (stand_id>=0)
-            total += loadSaplingsLIF(stand_id, init_file, ilow, init_file.rowCount()-1); // the last stand
-        qDebug() << "initialization of sapling: total created:" << total;
 
+        // Validate columns early before parallel execution
+        if (init_file.rowCount() > 0) {
+            int ispecies = init_file.columnIndex("species");
+            int icount = init_file.columnIndex("count");
+            int iheightfrom = init_file.columnIndex("height_from");
+            int iheightto = init_file.columnIndex("height_to");
+            if ((iheightfrom == -1) ^ (iheightto == -1))
+                throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
+            if (ispecies == -1 || icount == -1)
+                throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
+        }
+
+        // Group rows by stand_id in deterministic sorted order (handles non-contiguous rows too).
+        QMap<int, QVector<int>> rowsByStand;
+        for (int i = 0; i < init_file.rowCount(); ++i) {
+            int row_stand = init_file.value(i, istandid).toInt();
+            if (row_stand >= 0)
+                rowsByStand[row_stand].push_back(i);
+        }
+        if (rowsByStand.isEmpty())
+            return;
+
+        QElapsedTimer timer;
+        timer.start();
+
+        const uint32_t masterSeed = static_cast<uint32_t>(RandomGenerator::randInt());
+        QVector<SaplingStandJob> jobs(rowsByStand.size());
+        QVector<SaplingStandJob*> jobPtrs(rowsByStand.size());
+        int idx = 0;
+        for (auto it = rowsByStand.constBegin(); it != rowsByStand.constEnd(); ++it, ++idx) {
+            jobs[idx].standId = it.key();
+            jobs[idx].init = &init_file;
+            jobs[idx].rows = it.value();
+            jobs[idx].seed = StandInitMath::mixStandSeed(masterSeed, it.key());
+            jobPtrs[idx] = &jobs[idx];
+        }
+
+        auto worker = [this](SaplingStandJob *job) {
+            try {
+                computeStandSaplings(*job);
+            } catch (const IException &e) {
+                mModel->threadExec().throwError(e.message());
+            }
+        };
+
+        const_cast<ThreadRunner&>(mModel->threadExec()).clearErrors();
+        mModel->threadExec().run(worker, jobPtrs, false);
+        const_cast<ThreadRunner&>(mModel->threadExec()).checkErrors();
+
+        // GrassCover uses global RandomCustomPDF / irandom(), so apply it serially after parallel sapling init.
+        const int igrass = init_file.columnIndex("grass_cover");
+        if (igrass > -1 && mModel->grassCover() && mModel->grassCover()->enabled()) {
+            for (const SaplingStandJob &job : std::as_const(jobs)) {
+                if (!sg->isValid(job.standId) || job.rows.isEmpty())
+                    continue;
+                int grass_cover_value = init_file.value(job.rows.first(), igrass).toInt();
+                if (grass_cover_value < 0 || grass_cover_value > 100)
+                    throw IException(QString("The grass cover percentage (column 'grass_cover') for stand '%1' is '%2', which is invalid (expected: 0-100)")
+                                         .arg(job.standId)
+                                         .arg(grass_cover_value));
+                QList<int> indices = sg->gridIndices(job.standId);
+                QVector<float*> lif_ptrs;
+                lif_ptrs.reserve(indices.size() * cPxPerHeight * cPxPerHeight);
+                for (int gridIdx : std::as_const(indices)) {
+                    QPoint offset = sg->grid().indexOf(gridIdx) * cPxPerHeight;
+                    for (int y = 0; y < cPxPerHeight; ++y)
+                        for (int x = 0; x < cPxPerHeight; ++x)
+                            lif_ptrs.push_back(mModel->grid()->ptr(offset.x() + x, offset.y() + y));
+                }
+                mModel->grassCover()->setInitialValues(lif_ptrs, grass_cover_value);
+            }
+        }
+
+        int totalCohorts = 0;
+        double totalTargets = 0.0;
+        for (const SaplingStandJob &j : std::as_const(jobs)) {
+            totalCohorts += j.cohortsAdded;
+            totalTargets += j.totalTarget;
+        }
+        qInfo().noquote() << QString("Sapling initialization: %1 stands, %2 cohorts created (target %3) in %4 ms.")
+                                 .arg(jobs.size())
+                                 .arg(totalCohorts)
+                                 .arg(qRound(totalTargets))
+                                 .arg(timer.elapsed());
     }
-
 }
 
 void StandLoader::evaluateDebugTrees()
@@ -310,7 +684,6 @@ void StandLoader::evaluateDebugTrees()
     }
 }
 
-
 /// load a single init file. Calls loadPicusFile() or loadiLandFile()
 /// @param fileName file to load
 /// @param type init mode. allowed: "picus"/"single" or "iland"/"distribution"
@@ -320,11 +693,8 @@ int StandLoader::loadInitFile(const QString &fileName, const QString &type, int 
     if (!QFile::exists(pathFileName))
         throw IException(QString("StandLoader::loadInitFile: File '%1' does not exist!").arg(pathFileName));
 
-    if (type=="picus" || type=="single") {
-        //if (stand_id>0)
-        //    throw IException(QString("StandLoader::loadInitFile: initialization type '%1' currently not supported for stand initilization mode!").arg(type));
+    if (type=="picus" || type=="single")
         return loadPicusFile(pathFileName, ru, stand_id);
-    }
     if (type=="iland" || type=="distribution")
         return loadiLandFile(pathFileName, ru, stand_id);
 
@@ -353,15 +723,12 @@ int StandLoader::loadSingleTreeList(QStringList content, ResourceUnit *ru_offset
 
     ResourceUnit *ru;
 
-//    QPointF offset = ru->boundingBox().topLeft();
     SpeciesSet *speciesSet = GlobalSettings::instance()->model()->speciesSet();
     const Grid<ResourceUnit*> &rugrid = GlobalSettings::instance()->model()->RUgrid();
 
     int lineno=0;
     for (const auto &line : content) {
         if (line.contains("<trees>")) {
-            // there is a Picus-style trees tag - remove and search for the closing tag
-            // not tested!
             content.removeAt(lineno);
             size_t l = content.indexOf("</trees>");
             if (l>0)
@@ -374,7 +741,6 @@ int StandLoader::loadSingleTreeList(QStringList content, ResourceUnit *ru_offset
 
     CSVFile infile;
     infile.loadFromStringList(content);
-
 
     int iID = infile.columnIndex("id");
     int iX = infile.columnIndex("x");
@@ -446,11 +812,11 @@ int StandLoader::loadSingleTreeList(QStringList content, ResourceUnit *ru_offset
 
         tree.setRU(ru);
         tree.setup();
+        if (mAdultSpeciesGrid.isValid())
+            mAdultSpeciesGrid.mark(tree.positionIndex() / cPxPerHeight, s->index());
         cnt++;
     }
     return cnt;
-    //qDebug() << "loaded init-file contained" << lines.count() <<"lines.";
-    //qDebug() << "lines: " << lines;
 }
 
 /** initialize trees on a resource unit based on dbh distributions.
@@ -467,27 +833,26 @@ int StandLoader::loadDistributionList(const QStringList &content, ResourceUnit *
     if (total_count==0)
         return 0;
 
-
     // setup the random distribution
     QString density_func = GlobalSettings::instance()->settings().value("model.initialization.randomFunction", "1-x^2");
-    if (logLevelInfo())  qDebug() << "density function:" << density_func;
+    if (logLevelInfo()) qDebug() << "density function:" << density_func;
     if (!mRandom || (mRandom->densityFunction()!= density_func)) {
-        if (mRandom)
-            delete mRandom;
+        delete mRandom;
         mRandom=new RandomCustomPDF(density_func);
         if (logLevelInfo()) qDebug() << "new probabilty density function:" << density_func;
     }
+    prepareLegacyPdfCdf();
+
     if (stand_id>0) {
         // execute stand based initialization
         executeiLandInitStand(stand_id);
     } else {
-        // exeucte the initialization based on single resource units (in this case we care for the ru parameter)
+        // execute the initialization based on single resource units (in this case we care for the ru parameter)
         ResourceUnit *ru_load = ru ? ru : GlobalSettings::instance()->model()->ru();
         executeiLandInit(ru_load);
         ru_load->cleanTreeList();
     }
     return total_count;
-
 }
 
 int StandLoader::parseInitFile(const QStringList &content, const QString &fileName, ResourceUnit* ru)
@@ -498,7 +863,6 @@ int StandLoader::parseInitFile(const QStringList &content, const QString &fileNa
     SpeciesSet *speciesSet = ru->speciesSet(); // of default RU
     Q_ASSERT(speciesSet!=nullptr);
 
-    //DebugTimer t("StandLoader::loadiLandFile");
     CSVFile infile;
     infile.loadFromStringList(content);
 
@@ -527,7 +891,6 @@ int StandLoader::parseInitFile(const QStringList &content, const QString &fileNa
         item.hd = infile.value(row, ihd).toDouble();
         if (item.hd==0. || item.dbh_from / 100. * item.hd < cSapHeight)
             qInfo() << QString("load init file: file '%1' tries to init trees below minimum height. hd=%2, dbh=%3.").arg(fileName).arg(item.hd).arg(item.dbh_from) ;
-            //throw IException(QString("load init file: file '%1' tries to init trees below minimum height. hd=%2, dbh=%3.").arg(fileName).arg(item.hd).arg(item.dbh_from) );
         ok = true;
         if (iage>=0)
             item.age = infile.value(row, iage).toInt(&ok);
@@ -558,9 +921,7 @@ int StandLoader::parseInitFile(const QStringList &content, const QString &fileNa
         }
     }
     return total_count;
-
 }
-
 
 int StandLoader::loadiLandFile(const QString &fileName, ResourceUnit *ru, int stand_id)
 {
@@ -570,53 +931,12 @@ int StandLoader::loadiLandFile(const QString &fileName, ResourceUnit *ru, int st
     return loadDistributionList(content, ru, stand_id, fileName);
 }
 
-// evenlist: tentative order of pixel-indices (within a 5x5 grid) used as tree positions.
-// e.g. 12 = centerpixel, 0: upper left corner, ...
-int evenlist[25] = { 12, 6, 18, 16, 8, 22, 2, 10, 14, 0, 24, 20, 4,
-                     1, 13, 15, 19, 21, 3, 7, 11, 17, 23, 5, 9};
-int unevenlist[25] = { 11,13,7,17, 1,19,5,21, 9,23,3,15,
-                       6,18,2,10,4,24,12,0,8,14,20,22};
-
-
-
-// sort function
-bool sortPairLessThan(const QPair<int, double> &s1, const QPair<int, double> &s2)
-{
-    return s1.second < s2.second;
-}
-
-struct SInitPixel {
-    double basal_area; // accumulated basal area
-    QPoint pixelOffset; // location of the pixel
-    ResourceUnit *resource_unit; // pointer to the resource unit the pixel belongs to
-    double h_max; // predefined maximum height at given pixel (if available from LIDAR or so)
-    bool locked; // pixel is dedicated to a single species
-    SInitPixel(): basal_area(0.), resource_unit(nullptr), h_max(-1.), locked(false) {}
-};
-
-bool sortInitPixelLessThan(const SInitPixel &s1, const SInitPixel &s2)
-{
-    return s1.basal_area < s2.basal_area;
-}
-
-bool sortInitPixelUnlocked(const SInitPixel &s1, const SInitPixel &s2)
-{
-    return !s1.locked && s2.locked;
-}
-
-/**
-*/
-
 void StandLoader::executeiLandInit(ResourceUnit *ru)
 {
-
     QPointF offset = ru->boundingBox().topLeft();
     QPoint offsetIdx = GlobalSettings::instance()->model()->grid()->indexAt(offset);
 
-    // a multimap holds a list for all trees.
-    // key is the index of a 10x10m pixel within the resource unit
     QMultiMap<int, int> tree_map;
-    //QHash<int,SInitPixel> tcount;
 
     QVector<QPair<int, double> > tcount; // counts
     for (int i=0;i<100;i++)
@@ -628,11 +948,10 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
     for (const InitFileItem &item : std::as_const(mInitItems)) {
         rand_fraction = fabs(double(item.density));
         for (int i=0;i<item.count;i++) {
-            // create trees
             int tree_idx = ru->newTreeIndex();
-            Tree &tree = ru->trees()[tree_idx]; // get reference to modify tree
+            Tree &tree = ru->trees()[tree_idx];
             tree.setDbh(nrandom(item.dbh_from, item.dbh_to));
-            tree.setHeight(tree.dbh()/100. * item.hd); // dbh from cm->m, *hd-ratio -> meter height
+            tree.setHeight(tree.dbh()/100. * item.hd);
             tree.setSpecies(item.species);
             if (item.age<=0)
                 tree.setAge(0,tree.height());
@@ -642,18 +961,14 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
             tree.setup();
             total_count++;
 
-            // calculate random value. "density" is from 1..-1.
             rand_val = mRandom->get();
             if (item.density<0)
                 rand_val = 1. - rand_val;
             rand_val = rand_val * rand_fraction + drandom()*(1.-rand_fraction);
 
-            // key: rank of target pixel
-            // first: index of target pixel
-            // second: sum of target pixel
-            key = limit(int(100*rand_val), 0, 99); // get from random number generator
-            tree_map.insert(tcount[key].first, tree_idx); // store tree in map
-            tcount[key].second+=tree.basalArea(); // aggregate the basal area for each 10m pixel
+            key = limit(int(100*rand_val), 0, 99);
+            tree_map.insert(tcount[key].first, tree_idx);
+            tcount[key].second+=tree.basalArea();
             if ( (total_count < 20 && i%2==0)
                 || (total_count<100 && i%10==0 )
                 || (i%30==0) ) {
@@ -674,7 +989,6 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
         c = trees.count();
         QPointF pixel_center = ru->boundingBox().topLeft() + QPointF((i/10)*10. + 5., (i%10)*10. + 5.);
         if (!mModel->heightGrid()->valueAt(pixel_center).isValid()) {
-            // no trees on that pixel: let trees die
             for (int tree_idx : std::as_const(trees)) {
                 ru->trees()[tree_idx].die();
             }
@@ -691,211 +1005,522 @@ void StandLoader::executeiLandInit(ResourceUnit *ru)
                 int stop=1000;
                 index = 0;
                 do {
-                    //r = drandom();
-                    //if (r<0.5)  // skip position with a prob. of 50% -> adds a little "noise"
-                    //    index++;
-                    //index = (index + 1)%25; // increase and roll over
-
-                    // search a random position
                     r = drandom();
-                    index = limit(int(25 *  r*r), 0, 24); // use rnd()^2 to search for locations -> higher number of low indices (i.e. 50% of lookups in first 25% of locations)
+                    index = limit(int(25 *  r*r), 0, 24);
                 } while (isBitSet(bits, index)==true && stop--);
                 if (!stop)
                     qDebug() << "executeiLandInit: found no free bit.";
-                setBit(bits, index, true); // mark position as used
+                setBit(bits, index, true);
             }
-            // get position from fixed lists (one for even, one for uneven resource units)
             pos = ru->index()%2?evenlist[index]:unevenlist[index];
-            tree_pos = offsetIdx  // position of resource unit
-                       + QPoint(5*(i/10), 5*(i%10)) // relative position of 10x10m pixel
-                       + QPoint(pos/5, pos%5); // relative position within 10x10m pixel
-            //qDebug() << tree_no++ << "to" << index;
+            tree_pos = offsetIdx
+                       + QPoint(5*(i/10), 5*(i%10))
+                       + QPoint(pos/5, pos%5);
             ru->trees()[tree_idx].setPosition(tree_pos);
+            if (mAdultSpeciesGrid.isValid())
+                mAdultSpeciesGrid.mark(tree_pos / cPxPerHeight, ru->trees()[tree_idx].species()->index());
         }
     }
 }
 
-
-
-// Initialization routine based on a stand map.
-// Basically a list of 10m pixels for a given stand is retrieved
-// and the filled with the same procedure as the resource unit based init
-// see https://iland-model.org/initialize+trees
-void StandLoader::executeiLandInitStand(int stand_id)
+void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
 {
+    const MapGrid *grid = mCurrentMap ? mCurrentMap : mModel->standGrid();
+    if (!grid)
+        return;
 
-    const MapGrid *grid = GlobalSettings::instance()->model()->standGrid();
-    if (mCurrentMap)
-        grid = mCurrentMap;
-
-    // get a list of positions of all pixels that belong to our stand
-    QList<int> indices = grid->gridIndices(stand_id);
+    QList<int> indices = grid->gridIndices(job.standId);
     if (indices.isEmpty()) {
-        qDebug() << "stand" << stand_id << "not in project area. No init performed.";
+        qDebug() << "stand" << job.standId << "not in project area. No init performed.";
         return;
     }
-    // a multiHash holds a list for all trees.
-    // key is the location of the 10x10m pixel
-    QMultiHash<QPoint, int> tree_map;
-    QList<SInitPixel> pixel_list; // working list of all 10m pixels
-    pixel_list.reserve(indices.size());
+
+    QVector<QPoint> pixelOffsets;
+    QVector<ResourceUnit*> pixelRUs;
+    std::vector<float> pixelHMax;
+    pixelOffsets.reserve(indices.size());
+    pixelRUs.reserve(indices.size());
+    pixelHMax.reserve(static_cast<size_t>(indices.size()));
 
     for (int i : std::as_const(indices)) {
+        QPoint px = grid->grid().indexOf(i);
+        ResourceUnit *ru = mModel->ru(grid->grid().cellCenterPoint(px));
+        if (ru) {
+            pixelOffsets.push_back(px);
+            pixelRUs.push_back(ru);
+            pixelHMax.push_back(mInitHeightGrid ? mInitHeightGrid->valueAtIndex(px) : -1.f);
+        } else {
+            qDebug() << "Init: no valid resource unit at" << grid->grid().cellCenterPoint(px) << "for stand" << job.standId;
+        }
+    }
+    if (pixelOffsets.isEmpty()) {
+        qDebug() << "Init: skipping stand" << job.standId << ", no valid pixels.";
+        return;
+    }
+
+    const int M = pixelOffsets.size();
+    const double areaFactor = grid->area(job.standId) / cRUArea;
+    std::mt19937 rng(job.seed);
+
+    // Pre-generate all trees in this stand with actual sampled heights and
+    // Reineke loads (fraction of space taken up by the tree on a pixel)
+    QVector<PreGenTree> trees;
+    QVector<int> standSpeciesIndices;
+    QHash<int, int> globalToLocalSp;
+    std::vector<float> heights;
+    double totalLoad = 0.0;
+
+    for (const InitFileItem &item : *job.items) {
+        int count = static_cast<int>(item.count * areaFactor + 0.5);
+        if (count <= 0)
+            continue;
+        const int spIdx = item.species->index();
+        int localSp = globalToLocalSp.value(spIdx, -1);
+        if (localSp < 0) {
+            localSp = standSpeciesIndices.size();
+            globalToLocalSp.insert(spIdx, localSp);
+            standSpeciesIndices.push_back(spIdx);
+        }
+        const double rReineke = item.species->saplingGrowthParameters().ReinekesR;
+        const double itemDensity = std::clamp(item.density, -1.0, 1.0);
+
+        trees.reserve(trees.size() + count);
+        heights.reserve(heights.size() + static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            double dbh = item.dbh_from + sampleUniform01(rng) * (item.dbh_to - item.dbh_from);
+            double h = dbh / 100.0 * item.hd;
+            double load = StandInitMath::reinekeLoad(dbh, rReineke);
+            PreGenTree t;
+            t.species = item.species;
+            t.localSpIdx = localSp;
+            t.dbh = static_cast<float>(dbh);
+            t.height = static_cast<float>(h);
+            t.age = item.age;
+            t.density = itemDensity;
+            t.reinekeLoad = load;
+            trees.push_back(t);
+            heights.push_back(t.height);
+            totalLoad += load;
+        }
+    }
+
+    if (trees.isEmpty())
+        return;
+
+    job.standTopHeight = static_cast<float>(StandInitMath::standTopHeight(std::move(heights), areaFactor));
+    const double meanLoad = totalLoad / static_cast<double>(M);
+    const double lMax = (mStockingCap > 0.0) ? std::max(mStockingCap, 1.1 * meanLoad) : 0.0;
+
+    std::vector<float> standRawScores;
+    if (mInitSpeciesGrid) {
+        mInitSpeciesGrid->computeStandScores(pixelOffsets, standSpeciesIndices, mNormalizeOrphanClasses, standRawScores);
+    }
+
+    // Group trees into ~10% relative height bins, processed tallest-first.
+    std::map<int, QVector<int>, std::greater<int>> heightBins;
+    for (int i = 0; i < trees.size(); ++i) {
+        int bin = static_cast<int>(std::floor(10.0 * std::log(std::max(1.0f, trees[i].height))));
+        heightBins[bin].push_back(i);
+    }
+
+    std::vector<double> pixelLoad(static_cast<size_t>(M), 0.0);
+    QVector<QVector<int>> treesOnPixel(M);
+
+    // **************************************************
+    // Find the best 10m pixel for each tree of the stand
+    // **************************************************
+    for (auto binIt = heightBins.begin(); binIt != heightBins.end(); ++binIt) {
+        QVector<int> &binTrees = binIt->second;
+        if (binTrees.isEmpty())
+            continue;
+
+        double hSum = 0.0;
+        for (int ti : binTrees)
+            hSum += static_cast<double>(trees[ti].height);
+        // bin (mean) tree height
+        const double hBin = hSum / static_cast<double>(binTrees.size());
+
+        std::shuffle(binTrees.begin(), binTrees.end(), rng);
+
+        // Identify distinct (species, density) groups in this bin.
+        QVector<BinGroupKey> groups;
+        QVector<int> treeGroup(binTrees.size());
+        for (int idx = 0; idx < binTrees.size(); ++idx) {
+            const PreGenTree &t = trees[binTrees[idx]];
+            BinGroupKey key{t.localSpIdx, t.density};
+            int g = groups.indexOf(key);
+            if (g < 0) {
+                g = groups.size();
+                groups.push_back(key);
+            }
+            treeGroup[idx] = g;
+        }
+
+        const int G = groups.size();
+        std::vector<std::vector<double>> wRS(static_cast<size_t>(G), std::vector<double>(static_cast<size_t>(M), 1.0));
+        std::vector<std::vector<uint8_t>> fbFlags(static_cast<size_t>(G), std::vector<uint8_t>(static_cast<size_t>(M), 0));
+        QVector<SumTree> sumTrees(G);
+
+        // Part 1: preprocess weights
+        for (int g = 0; g < G; ++g) {
+            const BinGroupKey &gk = groups[g];
+            const size_t spOffset = static_cast<size_t>(gk.localSpIdx * M);
+            sumTrees[g].resize(M);
+
+            // calculate static weights (species affinity x height fit) for
+            // all pixels for the current height bin and species
+            for (int j = 0; j < M; ++j) {
+                bool fb = false;
+                // (1) height score
+                // response for height of current bin relative RS height (if available)
+                double wH = mInitHeightGrid
+                                ? StandInitMath::heightFitWeight(hBin, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get(), fb)
+                                : 1.0;
+                // remember if a fallback was triggered in heightFitWeight
+                fbFlags[static_cast<size_t>(g)][static_cast<size_t>(j)] = fb ? 1 : 0;
+
+                double relH = 1.0;
+                if (mInitHeightGrid && pixelHMax[static_cast<size_t>(j)] > 0.f)
+                    relH = hBin / static_cast<double>(pixelHMax[static_cast<size_t>(j)]);
+                else if (job.standTopHeight > 0.f)
+                    relH = hBin / static_cast<double>(job.standTopHeight);
+
+                // (2) species score
+                // based on (static) affinity table, and canopy position
+                // (high species weight only where the satellite can see it well, not in lower crown
+                double rawSp = mInitSpeciesGrid ? static_cast<double>(standRawScores[spOffset + static_cast<size_t>(j)]) : 1.0;
+                double wS = mInitSpeciesGrid
+                                ? StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get())
+                                : 1.0;
+
+                // (3) calculate static weight (height x species)
+                double staticW = wH * wS;
+                wRS[static_cast<size_t>(g)][static_cast<size_t>(j)] = staticW;
+                // update sumTree with current stocking load
+                sumTrees[g].setLeaf(j, staticW * StandInitMath::stockingWeight(pixelLoad[static_cast<size_t>(j)], gk.density, lMax));
+            }
+            sumTrees[g].build();
+
+            // If user-supplied species matrix gave zero everywhere for this group, fall back to height + stocking.
+            if (sumTrees[g].total() <= 0.0 && mInitSpeciesGrid) {
+                for (int j = 0; j < M; ++j) {
+                    bool fb = false;
+                    double wH = mInitHeightGrid
+                                    ? StandInitMath::heightFitWeight(hBin, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get(), fb)
+                                    : 1.0;
+                    wRS[static_cast<size_t>(g)][static_cast<size_t>(j)] = wH;
+                    sumTrees[g].setLeaf(j, wH * StandInitMath::stockingWeight(pixelLoad[static_cast<size_t>(j)], gk.density, lMax));
+                }
+                sumTrees[g].build();
+            }
+        }
+
+        // Part 2:
+        // Loop over all trees of the height bin, and find suitable locations
+        for (int pos = 0; pos < binTrees.size(); ++pos) {
+            const int ti = binTrees[pos];
+            const PreGenTree &t = trees[ti];
+            const int g = treeGroup[pos];
+
+            // sample a pixel (based on probs given by height x species x cell stocking)
+            int j = (sumTrees[g].total() > 0.0)
+                        ? sumTrees[g].sample(sampleUniform01(rng))
+                        : std::min(M - 1, static_cast<int>(sampleUniform01(rng) * M));
+
+            // the tree is assigned to the pixel j:
+            treesOnPixel[j].push_back(ti);
+
+            // collect stats
+            ++job.stats.trees;
+            if (fbFlags[static_cast<size_t>(g)][static_cast<size_t>(j)])
+                ++job.stats.heightFallbacks;
+
+            if (mInitSpeciesGrid) {
+                double relH = 1.0;
+                if (mInitHeightGrid && pixelHMax[static_cast<size_t>(j)] > 0.f)
+                    relH = static_cast<double>(t.height) / static_cast<double>(pixelHMax[static_cast<size_t>(j)]);
+                else if (job.standTopHeight > 0.f)
+                    relH = static_cast<double>(t.height) / static_cast<double>(job.standTopHeight);
+
+                // collect stats for upper-canopy trees
+                if (relH >= 0.7) {
+                    ++job.stats.canopyTrees;
+                    float rawSp = standRawScores[static_cast<size_t>(t.localSpIdx * M + j)];
+                    if (rawSp >= 0.9f)
+                        ++job.stats.exactMatch;
+                    else if (rawSp >= 0.2f)
+                        ++job.stats.similarMatch;
+                    else
+                        ++job.stats.mismatch;
+                }
+            }
+
+            // update the space occupied on the selected cell (and update the sumTree)
+            pixelLoad[static_cast<size_t>(j)] += t.reinekeLoad;
+            const double newLoad = pixelLoad[static_cast<size_t>(j)];
+            for (int g2 = 0; g2 < G; ++g2) {
+                // new cell weight: static weight (height x species) x stocking weight
+                double w = wRS[static_cast<size_t>(g2)][static_cast<size_t>(j)]
+                           * StandInitMath::stockingWeight(newLoad, groups[g2].density, lMax);
+                sumTrees[g2].update(j, w);
+            }
+        }
+    }
+
+    // **************************************
+    // Finalize tree position by setting
+    // locations on 2m LIF grid
+    // **************************************
+    job.placedTrees.reserve(trees.size());
+    for (int j = 0; j < M; ++j) {
+        const QVector<int> &pixTrees = treesOnPixel[j];
+        const int c = pixTrees.size();
+        if (c == 0)
+            continue;
+
+        unsigned int rBits = 0;
+        int rSeqIdx = -1;
+        ResourceUnit *ru = pixelRUs[j];
+        const bool evenRu = (ru->index() % 2) != 0;
+
+        for (int ti : pixTrees) {
+            const PreGenTree &t = trees[ti];
+            // find the tree location by "jittering" the position within
+            // an general pattern
+            int idx25 = sampleSubPixelIndex(c, rSeqIdx, rBits, rng);
+            // every other RU has a slightly different pattern
+            int pos25 = evenRu ? evenlist[idx25] : unevenlist[idx25];
+            QPoint lifPos = pixelOffsets[j] * cPxPerHeight + QPoint(pos25 / cPxPerHeight, pos25 % cPxPerHeight);
+
+            job.placedTrees.push_back(PlacedTree{ru, t.species, lifPos, t.dbh, t.height, t.age});
+        }
+    }
+
+    if (logLevelInfo())
+        qDebug() << "init for stand" << job.standId << "with area (m2)" << grid->area(job.standId)
+                 << "count of 10m pixels:" << indices.count() << "initialized trees:" << job.stats.trees;
+}
+
+void StandLoader::computeStandTreesLegacy(StandTreeJob &job) const
+{
+    const MapGrid *grid = mCurrentMap ? mCurrentMap : mModel->standGrid();
+    if (!grid)
+        return;
+
+    QList<int> indices = grid->gridIndices(job.standId);
+    if (indices.isEmpty()) {
+        qDebug() << "stand" << job.standId << "not in project area. No init performed.";
+        return;
+    }
+
+    QList<SInitPixel> pixel_list;
+    pixel_list.reserve(indices.size());
+    for (int i : std::as_const(indices)) {
         SInitPixel p;
-        p.pixelOffset = grid->grid().indexOf(i); // index in the 10m grid
-        p.resource_unit = GlobalSettings::instance()->model()->ru( grid->grid().cellCenterPoint(p.pixelOffset));
-        if (mInitHeightGrid)
-            p.h_max = mInitHeightGrid->grid().constValueAtIndex(p.pixelOffset);
+        p.pixelOffset = grid->grid().indexOf(i);
+        p.resource_unit = mModel->ru(grid->grid().cellCenterPoint(p.pixelOffset));
         if (p.resource_unit)
             pixel_list.append(p);
         else
-            qDebug() << "Init: no valid resource unit at" << grid->grid().cellCenterPoint(p.pixelOffset) << "for stand" << stand_id << GlobalSettings::instance()->model()->ru( grid->grid().cellCenterPoint(p.pixelOffset));
+            qDebug() << "Init: no valid resource unit at" << grid->grid().cellCenterPoint(p.pixelOffset)
+                     << "for stand" << job.standId << mModel->ru(grid->grid().cellCenterPoint(p.pixelOffset));
     }
     if (pixel_list.isEmpty()) {
-        qDebug() << "Init: skipping stand" << stand_id << ", no valid pixels.";
+        qDebug() << "Init: skipping stand" << job.standId << ", no valid pixels.";
         return;
     }
-    double area_factor = grid->area(stand_id) / cRUArea;
 
-    int key=0;
-    double rand_val, rand_fraction;
+    const double area_factor = grid->area(job.standId) / cRUArea;
+    std::mt19937 rng(job.seed);
+
+    auto sampleCustomPdf = [this, &rng]() -> double {
+        if (mLegacyPdfCdf.size() != 100)
+            return sampleUniform01(rng);
+        double u = sampleUniform01(rng);
+        auto it = std::lower_bound(mLegacyPdfCdf.begin(), mLegacyPdfCdf.end(), u);
+        int slot = std::clamp(static_cast<int>(it - mLegacyPdfCdf.begin()), 0, 99);
+        return (static_cast<double>(slot) + sampleUniform01(rng)) * 0.01;
+    };
+
+    QVector<PreGenTree> generated;
+    QVector<QVector<int>> treesOnPixel(pixel_list.size());
+    // Store pixelOffset -> index in treesOnPixel because pixel_list gets re-sorted
+    QHash<QPoint, int> offsetToIdx;
+    offsetToIdx.reserve(pixel_list.size());
+    for (int j = 0; j < pixel_list.size(); ++j)
+        offsetToIdx.insert(pixel_list[j].pixelOffset, j);
+
+    std::vector<float> heights;
     int total_count = 0;
-    int total_tries = 0;
-    int total_misses = 0;
-    if (mInitHeightGrid && !mHeightGridResponse)
-        throw IException("executeiLandInitStand: trying to initialize with height grid but without response function.");
+    Species *last_locked_species = nullptr;
 
-    Species *last_locked_species=nullptr;
-    for (const InitFileItem &item : std::as_const(mInitItems)) {
-        if (item.density>1.) {
-            // special case with single-species-area
-            if (total_count==0) {
-                // randomize the pixels
-                for (QList<SInitPixel>::iterator it=pixel_list.begin();it!=pixel_list.end();++it)
-                    it->basal_area = drandom();
+    for (const InitFileItem &item : *job.items) {
+        if (item.density > 1.) {
+            if (total_count == 0) {
+                for (SInitPixel &px : pixel_list)
+                    px.basal_area = sampleUniform01(rng);
                 std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelLessThan);
-                for (QList<SInitPixel>::iterator it=pixel_list.begin();it!=pixel_list.end();++it)
-                    it->basal_area = 0.;
+                for (SInitPixel &px : pixel_list)
+                    px.basal_area = 0.;
             }
-
             if (item.species != last_locked_species) {
-                last_locked_species=item.species;
+                last_locked_species = item.species;
                 std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelUnlocked);
             }
         } else {
             std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelLessThan);
-            last_locked_species=nullptr;
+            last_locked_species = nullptr;
         }
-        rand_fraction = item.density;
-        int count = item.count * area_factor + 0.5; // round
-        double init_max_height = item.dbh_to/100. * item.hd;
-        for (int i=0;i<count;i++) {
 
+        const double rand_fraction = std::fabs(item.density);
+        const int count = static_cast<int>(item.count * area_factor + 0.5);
+        for (int i = 0; i < count; ++i) {
+            int key = 0;
             bool found = false;
-            int tries = mHeightGridTries;
-            while (!found &&--tries) {
-                // calculate random value. "density" is from 1..-1.
+            int tries = std::max(1, mHeightGridTries);
+            while (!found && tries-- > 0) {
+                double rand_val = 0.0;
                 if (item.density <= 1.) {
-                    rand_val = mRandom->get();
-                    if (item.density<0)
+                    rand_val = sampleCustomPdf();
+                    if (item.density < 0)
                         rand_val = 1. - rand_val;
-                    rand_val = rand_val * rand_fraction + drandom()*(1.-rand_fraction);
+                    rand_val = rand_val * rand_fraction + sampleUniform01(rng) * (1. - rand_fraction);
                 } else {
-                    // limited area: limit potential area using the "density" input parameter
-                    rand_val = drandom() * qMin(item.density/100., 1.);
+                    rand_val = sampleUniform01(rng) * qMin(item.density / 100., 1.);
                 }
-                ++total_tries;
-
-                // key: rank of target pixel
-                key = limit(int(pixel_list.count()*rand_val), 0, pixel_list.count()-1); // get from random number generator
-
-                if (mInitHeightGrid) {
-                    // calculate how good the selected pixel fits w.r.t. the predefined height
-                    double p_value = pixel_list[key].h_max>0.?mHeightGridResponse->calculate(init_max_height/pixel_list[key].h_max):0.;
-                    if (drandom() < p_value)
-                        found = true;
-                } else {
-                    found = true;
-                }
+                key = limit(static_cast<int>(pixel_list.count() * rand_val), 0, pixel_list.count() - 1);
+                found = true;
                 if (!last_locked_species && pixel_list[key].locked)
                     found = false;
             }
-            if (tries<0) ++total_misses;
 
-            // create a tree
-            ResourceUnit *ru = pixel_list[key].resource_unit;
-            int tree_idx = ru->newTreeIndex();
-            Tree &tree = ru->trees()[tree_idx]; // get reference to modify tree
-            tree.setDbh(nrandom(item.dbh_from, item.dbh_to));
-            tree.setHeight(tree.dbh()/100. * item.hd); // dbh from cm->m, *hd-ratio -> meter height
-            tree.setSpecies(item.species);
-            if (item.age<=0)
-                tree.setAge(0,tree.height());
-            else
-                tree.setAge(item.age, tree.height());
-            tree.setRU(ru);
-            tree.setup();
-            total_count++;
+            double dbh = item.dbh_from + sampleUniform01(rng) * (item.dbh_to - item.dbh_from);
+            double h = dbh / 100. * item.hd;
+            double ba = (dbh / 200.) * (dbh / 200.) * M_PI;
 
-            // store in the multiHash the position of the pixel and the tree_idx in the resepctive resource unit
-            tree_map.insert(pixel_list[key].pixelOffset, tree_idx);
-            pixel_list[key].basal_area+=tree.basalArea(); // aggregate the basal area for each 10m pixel
+            PreGenTree t;
+            t.species = item.species;
+            t.dbh = static_cast<float>(dbh);
+            t.height = static_cast<float>(h);
+            t.age = item.age;
+            int ti = generated.size();
+            generated.push_back(t);
+            heights.push_back(t.height);
+
+            int origIdx = offsetToIdx.value(pixel_list[key].pixelOffset);
+            treesOnPixel[origIdx].push_back(ti);
+            pixel_list[key].basal_area += ba;
             if (last_locked_species)
                 pixel_list[key].locked = true;
+            ++total_count;
 
-            // resort list
-            if (last_locked_species==nullptr && ((total_count < 20 && i%2==0)
-                || (total_count<100 && i%10==0 )
-                || (i%30==0)) ) {
+            if (last_locked_species == nullptr && ((total_count < 20 && i % 2 == 0)
+                                                   || (total_count < 100 && i % 10 == 0)
+                                                   || (i % 30 == 0))) {
                 std::sort(pixel_list.begin(), pixel_list.end(), sortInitPixelLessThan);
             }
         }
     }
-    if (total_misses>0 || total_tries > total_count) {
-        if (logLevelInfo()) qDebug() << "init for stand" << stand_id << "treecount:" << total_count << ", tries:" << total_tries << ", misses:" << total_misses << ", %miss:" << qRound(total_misses*100 / (double)total_count);
-    }
 
-    unsigned int bits;
-    int index, pos;
-    int c;
-    QList<int> trees;
-    QPoint tree_pos;
+    job.stats.trees = total_count;
+    job.standTopHeight = static_cast<float>(StandInitMath::standTopHeight(std::move(heights), area_factor));
+    job.placedTrees.reserve(generated.size());
 
     for (const SInitPixel &p : std::as_const(pixel_list)) {
-        trees = tree_map.values(p.pixelOffset);
-        c = trees.count();
-        bits = 0;
-        index = -1;
-        double r;
-        for (int tree_idx : std::as_const(trees)) {
-            if (c>18) {
-                index = (index + 1)%25;
-            } else {
-                int stop=1000;
-                index = 0;
-                do {
-                    // search a random position
-                    r = drandom();
-                    index = limit(int(25 *  r*r), 0, 24); // use rnd()^2 to search for locations -> higher number of low indices (i.e. 50% of lookups in first 25% of locations)
-                } while (isBitSet(bits, index)==true && stop--);
-                if (!stop)
-                    qDebug() << "executeiLandInit: found no free bit.";
-                setBit(bits, index, true); // mark position as used
-            }
-            // get position from fixed lists (one for even, one for uneven resource units)
-            pos = p.resource_unit->index()%2?evenlist[index]:unevenlist[index];
-            tree_pos = p.pixelOffset * cPxPerHeight; // convert to LIF index
-            tree_pos += QPoint(pos/cPxPerHeight, pos%cPxPerHeight);
+        const QVector<int> &pixTrees = treesOnPixel[offsetToIdx.value(p.pixelOffset)];
+        const int c = pixTrees.count();
+        if (c == 0)
+            continue;
 
-            p.resource_unit->trees()[tree_idx].setPosition(tree_pos);
-            // test if tree position is valid..
-            if (!GlobalSettings::instance()->model()->grid()->isIndexValid(tree_pos))
-                qDebug() << "Standloader: invalid position!";
+        unsigned int bits = 0;
+        int seqIdx = -1;
+        const bool evenRu = (p.resource_unit->index() % 2) != 0;
+        for (int ti : pixTrees) {
+            const PreGenTree &t = generated[ti];
+            int idx25 = sampleSubPixelIndex(c, seqIdx, bits, rng);
+            int pos25 = evenRu ? evenlist[idx25] : unevenlist[idx25];
+            QPoint lifPos = p.pixelOffset * cPxPerHeight + QPoint(pos25 / cPxPerHeight, pos25 % cPxPerHeight);
+            job.placedTrees.push_back(PlacedTree{p.resource_unit, t.species, lifPos, t.dbh, t.height, t.age});
         }
     }
-    if (logLevelInfo())
-        qDebug() << "init for stand" << stand_id << "with area" << "area (m2)" << grid->area(stand_id) << "count of 10m pixels:"  << indices.count() << "initialized trees:" << total_count;
 
+    if (logLevelInfo())
+        qDebug() << "init for stand" << job.standId << "with area" << "area (m2)" << grid->area(job.standId)
+                 << "count of 10m pixels:" << indices.count() << "initialized trees:" << total_count;
+}
+
+void StandLoader::commitPlacedTrees(const QVector<StandTreeJob> &jobs)
+{
+    // Pre-reserve ResourceUnit tree vectors in deterministic stand order.
+    QHash<ResourceUnit*, int> countsPerRu;
+    for (const StandTreeJob &job : jobs) {
+        for (const PlacedTree &pt : job.placedTrees) {
+            countsPerRu[pt.ru] += 1;
+        }
+    }
+    for (auto it = countsPerRu.constBegin(); it != countsPerRu.constEnd(); ++it) {
+        it.key()->trees().reserve(it.key()->trees().size() + it.value());
+    }
+
+    const bool checkLifGrid = (mModel && mModel->grid());
+    for (const StandTreeJob &job : jobs) {
+        if (job.standTopHeight > 0.f)
+            mStandTopHeights.insert(job.standId, job.standTopHeight);
+
+        for (const PlacedTree &pt : job.placedTrees) {
+            Tree &tree = pt.ru->newTree();
+            tree.setDbh(pt.dbh);
+            tree.setHeight(pt.height);
+            tree.setSpecies(pt.species);
+            if (pt.age <= 0)
+                tree.setAge(0, tree.height());
+            else
+                tree.setAge(pt.age, tree.height());
+            tree.setRU(pt.ru);
+            tree.setup();
+            tree.setPosition(pt.lifPos);
+            if (checkLifGrid && !mModel->grid()->isIndexValid(pt.lifPos))
+                qDebug() << "Standloader: invalid position!";
+
+            if (mAdultSpeciesGrid.isValid())
+                mAdultSpeciesGrid.mark(pt.lifPos / cPxPerHeight, pt.species->index());
+        }
+    }
+}
+
+// Initialization routine based on a stand map.
+void StandLoader::executeiLandInitStand(int stand_id)
+{
+    prepareTreeExpressions();
+    prepareLegacyPdfCdf();
+
+    if (!mAdultSpeciesGrid.isValid() && mModel && mModel->heightGrid() && mModel->speciesSet()) {
+        mAdultSpeciesGrid.setup(mModel->heightGrid()->metricRect(),
+                                mModel->heightGrid()->cellsize(),
+                                mModel->speciesSet()->count());
+    }
+
+    QVector<StandTreeJob> jobs(1);
+    jobs[0].standId = stand_id;
+    jobs[0].items = &mInitItems;
+    jobs[0].seed = StandInitMath::mixStandSeed(static_cast<uint32_t>(RandomGenerator::randInt()), stand_id);
+
+    const bool useWeighted = (mInitHeightGrid || mInitSpeciesGrid);
+    bool hasDensityGt1 = false;
+    if (!mInitSpeciesGrid) {
+        for (const InitFileItem &it : std::as_const(mInitItems)) {
+            if (it.density > 1.0) {
+                hasDensityGt1 = true;
+                break;
+            }
+        }
+    }
+    if (useWeighted && !hasDensityGt1)
+        computeStandTreesWeighted(jobs[0]);
+    else
+        computeStandTreesLegacy(jobs[0]);
+
+    commitPlacedTrees(jobs);
 }
 
 /// a (hacky) way of adding saplings of a certain age to a stand defined by 'stand_id'.
@@ -915,8 +1540,6 @@ int StandLoader::loadSaplings(const QString &content, int stand_id, const QStrin
     }
     double area_factor = stand_grid->area(stand_id) / cRUArea; // multiplier for grid (e.g. 2 if stand has area of 2 hectare)
 
-    // parse the content of the init-file
-    // species
     CSVFile init;
     init.loadFromString(content);
     int ispecies = init.columnIndex("species");
@@ -930,7 +1553,7 @@ int StandLoader::loadSaplings(const QString &content, int stand_id, const QStrin
     double height, age;
     int total = 0;
     for (int row=0;row<init.rowCount();++row) {
-        int pxcount = qRound(init.value(row, icount).toDouble() * area_factor + 0.5); // no. of pixels that should be filled (sapling grid is the same resolution as the lif-grid)
+        int pxcount = qRound(init.value(row, icount).toDouble() * area_factor + 0.5);
         const Species *species = set->species(init.value(row, ispecies).toString());
         if (!species)
             throw IException(QString("Error while loading saplings: invalid species '%1'.").arg(init.value(row, ispecies).toString()));
@@ -942,19 +1565,17 @@ int StandLoader::loadSaplings(const QString &content, int stand_id, const QStrin
         while (hits < pxcount) {
            int rnd_index = irandom(0, indices.count());
            QPoint offset=stand_grid->grid().indexOf(indices[rnd_index]);
-           //
-           offset = offset * cPxPerHeight; // index of 10m patch -> to lif pixel coordinates
-           int in_p = irandom(0, cPxPerHeight*cPxPerHeight); // index of lif-pixel
+           offset = offset * cPxPerHeight;
+           int in_p = irandom(0, cPxPerHeight*cPxPerHeight);
            offset += QPoint(in_p / cPxPerHeight, in_p % cPxPerHeight);
            SaplingCell *sc = GlobalSettings::instance()->model()->saplings()->cell(offset);
            if (sc){
                if (sc->max_height()>height || sc->saplingOfSpecies(species->index())) {
-               //if (!ru || ru->saplingHeightForInit(offset) > height) {
                    misses++;
                } else {
-                   // ok
                    hits++;
                    sc->addSapling(height, age, species->index());
+                   sc->checkState();
                }
                if (misses > 3*pxcount) {
                    qDebug() << "tried to add" << pxcount << "saplings at stand" << stand_id << "but failed in finding enough free positions. Added" << hits << "and stopped.";
@@ -963,146 +1584,294 @@ int StandLoader::loadSaplings(const QString &content, int stand_id, const QStrin
            }
         }
         total += hits;
-
     }
     return total;
 }
 
-bool LIFValueHigher(const float *a, const float *b)
+void StandLoader::computeStandSaplings(SaplingStandJob &job) const
 {
-    return *a > *b;
+    const MapGrid *stand_grid = mCurrentMap ? mCurrentMap : mModel->standGrid();
+    if (!stand_grid || !stand_grid->isValid(job.standId) || !mModel->saplings())
+        return;
+
+    QList<int> indices = stand_grid->gridIndices(job.standId);
+    if (indices.isEmpty()) {
+        qDebug() << "stand" << job.standId << "not in project area. No init performed.";
+        return;
+    }
+
+    const CSVFile &init = *job.init;
+    const int ispecies = init.columnIndex("species");
+    const int icount = init.columnIndex("count");
+    const int iheight = init.columnIndex("height");
+    const int iheightfrom = init.columnIndex("height_from");
+    const int iheightto = init.columnIndex("height_to");
+    const int iage = init.columnIndex("age");
+    const int itopage = init.columnIndex("age4m");
+    const int iminlif = init.columnIndex("min_lif");
+    if ((iheightfrom == -1) ^ (iheightto == -1))
+        throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
+    if (ispecies == -1 || icount == -1)
+        throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
+
+    const SpeciesSet *set = mModel->speciesSet();
+    if (!set)
+        return;
+
+    const int M = indices.size();
+    const double area_factor = stand_grid->area(job.standId) / cRUArea;
+    std::mt19937 rng(job.seed);
+
+    QVector<QPoint> pixelOffsets;
+    pixelOffsets.reserve(M);
+    std::vector<float> pixelHMax(static_cast<size_t>(M), -1.f);
+    std::vector<float> hgvHeight(static_cast<size_t>(M), 0.f);
+    QVector<SaplingCell*> sapCells(M * 25, nullptr);
+    std::vector<float> lifVals(static_cast<size_t>(M * 25), 1.0f);
+
+    float standTopH = mStandTopHeights.value(job.standId, 0.f);
+    const HeightGrid *hg = mModel->heightGrid();
+    const FloatGrid *lifGrid = mModel->grid();
+    Saplings *saplings = mModel->saplings();
+
+    for (int j = 0; j < M; ++j) {
+        QPoint px10m = stand_grid->grid().indexOf(indices[j]);
+        pixelOffsets.push_back(px10m);
+        if (mInitHeightGrid)
+            pixelHMax[static_cast<size_t>(j)] = mInitHeightGrid->valueAtIndex(px10m);
+        if (hg && hg->isIndexValid(px10m)) {
+            float h = hg->constValueAtIndex(px10m).height;
+            hgvHeight[static_cast<size_t>(j)] = h;
+            if (h > standTopH)
+                standTopH = h;
+        }
+        const QPoint base2m = px10m * cPxPerHeight;
+        for (int q = 0; q < 25; ++q) {
+            QPoint pos2m = base2m + QPoint(q / cPxPerHeight, q % cPxPerHeight);
+            sapCells[j * 25 + q] = saplings->cell(pos2m, true, nullptr);
+            if (lifGrid && lifGrid->isIndexValid(pos2m))
+                lifVals[static_cast<size_t>(j * 25 + q)] = lifGrid->constValueAtIndex(pos2m);
+        }
+    }
+
+    // Collect distinct sapling species and fallback top height (for bare regeneration stands).
+    QVector<int> standSpeciesIndices;
+    QHash<int, int> globalToLocalSp;
+    float maxSapRowH = 0.f;
+    for (int row : job.rows) {
+        const Species *species = set->species(init.value(row, ispecies).toString());
+        if (!species)
+            throw IException(QString("Error while loading saplings: invalid species '%1'.").arg(init.value(row, ispecies).toString()));
+        if (!globalToLocalSp.contains(species->index())) {
+            globalToLocalSp.insert(species->index(), standSpeciesIndices.size());
+            standSpeciesIndices.push_back(species->index());
+        }
+        float rowMaxH = (iheightto != -1) ? static_cast<float>(init.value(row, iheightto).toDouble())
+                                          : static_cast<float>(iheight == -1 ? 0.05 : init.value(row, iheight).toDouble());
+        if (rowMaxH > maxSapRowH)
+            maxSapRowH = rowMaxH;
+    }
+    if (standTopH <= 0.f)
+        standTopH = maxSapRowH;
+
+    std::vector<float> standRawScores;
+    if (mInitSpeciesGrid) {
+        mInitSpeciesGrid->computeStandScores(pixelOffsets, standSpeciesIndices, mNormalizeOrphanClasses, standRawScores);
+    }
+
+    std::vector<double> cellW(static_cast<size_t>(M * 25), 0.0);
+    std::vector<double> sumCellW(static_cast<size_t>(M), 0.0);
+    std::vector<double> mult10m(static_cast<size_t>(M), 1.0);
+    SumTree sumTree(M);
+
+    for (int row : job.rows) {
+        const double targetStems = init.value(row, icount).toDouble() * area_factor;
+        const Species *species = set->species(init.value(row, ispecies).toString());
+        const int spIdx = species->index();
+        const int localSp = globalToLocalSp.value(spIdx);
+
+        double height = (iheight == -1) ? 0.05 : init.value(row, iheight).toDouble();
+        const double row_age = (iage == -1) ? 1.0 : init.value(row, iage).toDouble();
+        const double age4m = (itopage == -1) ? 10.0 : init.value(row, itopage).toDouble();
+        const double height_from = (iheightfrom == -1) ? -1.0 : init.value(row, iheightfrom).toDouble();
+        const double height_to = (iheightto == -1) ? -1.0 : init.value(row, iheightto).toDouble();
+        const double min_lif = (iminlif == -1) ? 1.0 : init.value(row, iminlif).toDouble();
+        const double hMid = (iheightfrom != -1) ? 0.5 * (height_from + height_to) : height;
+
+        // Build per-2m-cell and per-10m-pixel weights.
+        for (int j = 0; j < M; ++j) {
+            double sW = 0.0;
+            const double hgvH = static_cast<double>(hgvHeight[static_cast<size_t>(j)]);
+            const bool hasCanopyAbove = (hgvH > cSapHeight);
+            const int base25 = j * 25;
+
+            for (int q = 0; q < 25; ++q) {
+                SaplingCell *sc = sapCells[base25 + q];
+                if (!sc || sc->state() == SaplingCell::ECellState::CellInvalid
+                    || sc->saplingOfSpecies(spIdx) || sc->free_index() == -1) {
+                    cellW[static_cast<size_t>(base25 + q)] = 0.0;
+                    continue;
+                }
+                const double lifVal = static_cast<double>(lifVals[static_cast<size_t>(base25 + q)]);
+                const double lifCorr = hasCanopyAbove ? set->LRIcorrection(lifVal, cSapHeight / hgvH) : lifVal;
+                double w = mSaplingLightResponse
+                               ? std::max(0.0, mSaplingLightResponse->calculate(species->lightResponse(lifCorr)))
+                               : 1.0;
+                if (min_lif < 1.0 && lifVal <= min_lif)
+                    w *= 0.01;
+                cellW[static_cast<size_t>(base25 + q)] = w;
+                sW += w;
+            }
+            sumCellW[static_cast<size_t>(j)] = sW;
+
+            const double wSeed = mAdultSpeciesGrid.seedWeight(pixelOffsets[j], spIdx, mSaplingSeedWeight);
+            const double wH = mInitHeightGrid
+                                  ? StandInitMath::saplingHeightWeight(hMid, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get())
+                                  : 1.0;
+            double wS = 1.0;
+            if (mInitSpeciesGrid && (hMid >= 1.5 || standTopH <= cSapHeight)) {
+                double relH = 1.0;
+                if (mInitHeightGrid && pixelHMax[static_cast<size_t>(j)] > 0.f)
+                    relH = hMid / static_cast<double>(pixelHMax[static_cast<size_t>(j)]);
+                else if (standTopH > 0.f)
+                    relH = hMid / static_cast<double>(standTopH);
+                const double rawSp = static_cast<double>(standRawScores[static_cast<size_t>(localSp * M + j)]);
+                wS = StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get());
+            }
+
+            mult10m[static_cast<size_t>(j)] = wSeed * wH * wS;
+            sumTree.setLeaf(j, sW * mult10m[static_cast<size_t>(j)]);
+        }
+        sumTree.build();
+
+        // Guard if multipliers zeroed out all pixels that still have free eligible 2m cells (e.g. seedSourceWeight=0 with no adults).
+        if (sumTree.total() <= 0.0) {
+            for (int j = 0; j < M; ++j) {
+                if (sumCellW[static_cast<size_t>(j)] <= 0.0) {
+                    double cnt = 0.0;
+                    const int base25 = j * 25;
+                    for (int q = 0; q < 25; ++q) {
+                        SaplingCell *sc = sapCells[base25 + q];
+                        if (sc && sc->state() != SaplingCell::ECellState::CellInvalid
+                            && !sc->saplingOfSpecies(spIdx) && sc->free_index() != -1) {
+                            cellW[static_cast<size_t>(base25 + q)] = 1.0;
+                            cnt += 1.0;
+                        }
+                    }
+                    sumCellW[static_cast<size_t>(j)] = cnt;
+                }
+                mult10m[static_cast<size_t>(j)] = 1.0;
+                sumTree.setLeaf(j, sumCellW[static_cast<size_t>(j)]);
+            }
+            sumTree.build();
+        }
+
+        double hits = 0.0;
+        int nAdded = 0;
+        while (hits < targetStems && sumTree.total() > 0.0) {
+            const int j = sumTree.sample(sampleUniform01(rng));
+            const int base25 = j * 25;
+            const double sW = sumCellW[static_cast<size_t>(j)];
+            if (sW <= 0.0) {
+                sumTree.update(j, 0.0);
+                continue;
+            }
+
+            const double target = sampleUniform01(rng) * sW;
+            double acc = 0.0;
+            int chosenQ = -1;
+            int lastValidQ = -1;
+            for (int q = 0; q < 25; ++q) {
+                double w = cellW[static_cast<size_t>(base25 + q)];
+                if (w > 0.0) {
+                    lastValidQ = q;
+                    acc += w;
+                    if (acc >= target) {
+                        chosenQ = q;
+                        break;
+                    }
+                }
+            }
+            if (chosenQ < 0)
+                chosenQ = lastValidQ;
+            if (chosenQ < 0) {
+                sumCellW[static_cast<size_t>(j)] = 0.0;
+                sumTree.update(j, 0.0);
+                continue;
+            }
+
+            double h = height;
+            double age = row_age;
+            if (iheightfrom != -1) {
+                h = limit(height_from + sampleUniform01(rng) * (height_to - height_from), 0.05, cSapHeight);
+                if (age <= 1.0)
+                    age = qMax(qRound(h / cSapHeight * age4m), 1);
+            }
+
+            SaplingCell *sc = sapCells[base25 + chosenQ];
+            if (SaplingTree *st = sc->addSapling(static_cast<float>(h), static_cast<int>(age), spIdx)) {
+                double nRepr = species->saplingGrowthParameters().representedStemNumberH(st->height);
+                hits += StandInitMath::cappedRepresentedStemsPerCell(nRepr, mSaplingMaxReprStems);
+                ++nAdded;
+            }
+
+            // Mark cell ineligible for this species and recompute pixel sum drift-free.
+            cellW[static_cast<size_t>(base25 + chosenQ)] = 0.0;
+            double newSum = 0.0;
+            for (int q = 0; q < 25; ++q)
+                newSum += cellW[static_cast<size_t>(base25 + q)];
+            sumCellW[static_cast<size_t>(j)] = newSum;
+            sumTree.update(j, newSum * mult10m[static_cast<size_t>(j)]);
+        }
+
+        job.totalTarget += targetStems;
+        job.cohortsAdded += nAdded;
+        if (hits < targetStems) {
+            qDebug() << "tried to add" << targetStems << "saplings of species" << species->id()
+                     << "to stand" << job.standId << "but failed in finding enough free positions. Added"
+                     << nAdded << "cohorts (Nrepr=" << hits << ") and stopped.";
+        }
+    }
+
+    // Update cell states (CellFree / CellFull) for Year 1 establishment.
+    for (SaplingCell *sc : std::as_const(sapCells)) {
+        if (sc)
+            sc->checkState();
+    }
 }
 
 int StandLoader::loadSaplingsLIF(int stand_id, const CSVFile &init, int low_index, int high_index)
 {
-    const MapGrid *stand_grid;
-    if (mCurrentMap)
-        stand_grid = mCurrentMap; // if set
-    else
-        stand_grid = GlobalSettings::instance()->model()->standGrid(); // default
-
-    if (!stand_grid->isValid(stand_id))
+    const MapGrid *stand_grid = mCurrentMap ? mCurrentMap : GlobalSettings::instance()->model()->standGrid();
+    if (!stand_grid || !stand_grid->isValid(stand_id) || !GlobalSettings::instance()->model()->saplings())
         return 0;
 
-    if (!GlobalSettings::instance()->model()->saplings()) {
-        return 0;
-    }
+    prepareSaplingOptions();
 
-    QList<int> indices = stand_grid->gridIndices(stand_id); // list of 10x10m pixels
-    if (indices.isEmpty()) {
-        qDebug() << "stand" << stand_id << "not in project area. No init performed.";
-        return 0;
-    }
-    // prepare space for LIF-pointers (2m Pixel)
-    QVector<float*> lif_ptrs;
-    lif_ptrs.reserve(indices.size() * cPxPerHeight * cPxPerHeight);
-    for (int l=0;l<indices.size();++l){
-        QPoint offset=stand_grid->grid().indexOf(indices[l]);
-        offset = offset * cPxPerHeight; // index of 10m patch -> to lif pixel coordinates
-        for (int y=0;y<cPxPerHeight;++y)
-            for(int x=0;x<cPxPerHeight;++x)
-                lif_ptrs.push_back( GlobalSettings::instance()->model()->grid()->ptr(offset.x()+x, offset.y()+y) );
-    }
-    // sort based on LIF-Value
-    std::sort(lif_ptrs.begin(), lif_ptrs.end(), LIFValueHigher); // higher: highest values first
+    SaplingStandJob job;
+    job.standId = stand_id;
+    job.init = &init;
+    job.seed = StandInitMath::mixStandSeed(static_cast<uint32_t>(RandomGenerator::randInt()), stand_id);
+    for (int row = low_index; row <= high_index; ++row)
+        job.rows.push_back(row);
 
+    computeStandSaplings(job);
 
-    double area_factor = stand_grid->area(stand_id) / cRUArea; // multiplier for grid (e.g. 2 if stand has area of 2 hectare)
-
-    // parse the content of the init-file
-    // species
-    int ispecies = init.columnIndex("species");
-    int icount = init.columnIndex("count");
-    int iheight = init.columnIndex("height");
-    int iheightfrom = init.columnIndex("height_from");
-    int iheightto = init.columnIndex("height_to");
-    int iage = init.columnIndex("age");
-    int itopage = init.columnIndex("age4m");
-    int iminlif = init.columnIndex("min_lif");
-    if ((iheightfrom==-1) ^ (iheightto==-1))
-        throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
-    if (ispecies==-1 || icount==-1)
-        throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
-
-    const SpeciesSet *set = GlobalSettings::instance()->model()->ru()->speciesSet();
-    double height, age;
-    int total = 0;
-    for (int row=low_index;row<=high_index;++row) {
-        double pxcount = init.value(row, icount).toDouble() * area_factor; // no. of pixels that should be filled (sapling grid is the same resolution as the lif-grid)
-        const Species *species = set->species(init.value(row, ispecies).toString());
-        if (!species)
-            throw IException(QString("Error while loading saplings: invalid species '%1'.").arg(init.value(row, ispecies).toString()));
-        height = iheight==-1?0.05: init.value(row, iheight).toDouble();
-        const double row_age = iage==-1?1:init.value(row,iage).toDouble();
-        age = row_age;
-        double age4m = itopage==-1?10:init.value(row, itopage).toDouble();
-        double height_from = iheightfrom==-1?-1.: init.value(row, iheightfrom).toDouble();
-        double height_to = iheightto==-1?-1.: init.value(row, iheightto).toDouble();
-        double min_lif = iminlif==-1?1.: init.value(row, iminlif).toDouble();
-        // find LIF-level in the pixels
-        int min_lif_index = 0;
-        if (min_lif < 1.) {
-            for (QVector<float*>::ConstIterator it=lif_ptrs.constBegin(); it!=lif_ptrs.constEnd(); ++it, ++min_lif_index) {
-                if (**it <= min_lif)
-                    break;
-            }
-            if (pxcount > min_lif_index) {
-                // not enough LIF pixels available
-                // try the brightest pixels (ie with the largest value for the LIF), but limit to the maximum
-                // number of cells
-                min_lif_index = std::min(static_cast<qsizetype>(pxcount),  lif_ptrs.size());
-            }
-        } else {
-            // No LIF threshold: the full range of pixels is valid
-            min_lif_index = lif_ptrs.size();
-        }
-
-
-
-        double hits = 0.;
-        int misses = 0;
-        int n_added = 0;
-        while (hits < pxcount) {
-            int rnd_index = irandom(0, min_lif_index);
-            age = row_age;
-            if (iheightfrom!=-1) {
-                height = limit(nrandom(height_from, height_to), 0.05, cSapHeight);
-                if (age<=1.)
-                    age = qMax(qRound(height/cSapHeight * age4m),1); // assume a linear relationship between height and age
-            }
-            QPoint offset = GlobalSettings::instance()->model()->grid()->indexOf(lif_ptrs[rnd_index]);
-            ResourceUnit *ru;
-            SaplingCell *sc = GlobalSettings::instance()->model()->saplings()->cell(offset, true, &ru);
-            // Look for an unoccupied slot. If the species is already there, do not add a second cohort.
-            if (sc && !sc->saplingOfSpecies(species->index())) {
-                if (SaplingTree *st=sc->addSapling(static_cast<float>(height), static_cast<int>(age), species->index())) {
-                    hits+=std::max(1., ru->resourceUnitSpecies(st->species_index)->species()->saplingGrowthParameters().representedStemNumberH(st->height));
-                    ++n_added;
-                } else {
-                    if (++misses > pxcount)
-                        break; // avoid an infinite loop
-                }
-            } else {
-                if (++misses > pxcount)
-                    break; // avoid an infinite loop
-            }
-
-
-        }
-        total += pxcount;
-        if (misses > pxcount)
-            qDebug() << "tried to add" << pxcount << "saplings of species " << species->id() << "to stand" << stand_id << "but failed in finding enough free positions. Added" << n_added << "cohorts (Nrepr=" << hits << ") and stopped.";
-
-    }
-
-    // initialize grass cover
-    if (init.columnIndex("grass_cover")>-1) {
+    if (init.columnIndex("grass_cover") > -1 && mModel->grassCover() && mModel->grassCover()->enabled()) {
         int grass_cover_value = init.value(low_index, "grass_cover").toInt();
-        if (grass_cover_value<0 || grass_cover_value>100)
+        if (grass_cover_value < 0 || grass_cover_value > 100)
             throw IException(QString("The grass cover percentage (column 'grass_cover') for stand '%1' is '%2', which is invalid (expected: 0-100)").arg(stand_id).arg(grass_cover_value));
-        GlobalSettings::instance()->model()->grassCover()->setInitialValues(lif_ptrs, grass_cover_value);
+        QList<int> indices = stand_grid->gridIndices(stand_id);
+        QVector<float*> lif_ptrs;
+        lif_ptrs.reserve(indices.size() * cPxPerHeight * cPxPerHeight);
+        for (int gridIdx : std::as_const(indices)) {
+            QPoint offset = stand_grid->grid().indexOf(gridIdx) * cPxPerHeight;
+            for (int y = 0; y < cPxPerHeight; ++y)
+                for (int x = 0; x < cPxPerHeight; ++x)
+                    lif_ptrs.push_back(mModel->grid()->ptr(offset.x() + x, offset.y() + y));
+        }
+        mModel->grassCover()->setInitialValues(lif_ptrs, grass_cover_value);
     }
 
-
-    return total;
+    return static_cast<int>(job.totalTarget);
 }

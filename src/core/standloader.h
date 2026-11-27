@@ -19,9 +19,17 @@
 
 #ifndef STANDLOADER_H
 #define STANDLOADER_H
+
+#include <QtCore/QHash>
+#include <QtCore/QPoint>
 #include <QtCore/QString>
+#include <QtCore/QVector>
+#include <cstdint>
+#include <memory>
+#include <vector>
 
 #include "csvfile.h"
+#include "standinitgrids.h"
 
 class Model;
 class ResourceUnit;
@@ -29,22 +37,31 @@ class RandomCustomPDF;
 class Species;
 class MapGrid;
 class Expression;
+class XmlHelper;
 
 class StandLoader
 {
 public:
-    StandLoader(Model *model): mModel(model), mRandom(nullptr), mCurrentMap(nullptr), mInitHeightGrid(nullptr), mHeightGridResponse(nullptr) {}
+    explicit StandLoader(Model *model);
     ~StandLoader();
     /// define a stand grid externally
     void setMap(const MapGrid *map) { mCurrentMap = map; }
     /// set a constraining height grid (10m resolution)
-    void setInitHeightGrid(const MapGrid *height_grid) { mInitHeightGrid = height_grid; }
+    void setInitHeightGrid(const MapGrid *height_grid);
+    /// set a floating-point constraining height grid directly (takes ownership)
+    void setInitHeightGrid(std::unique_ptr<InitHeightGrid> height_grid, const QString &fitFormula = QString());
+    /// set an RS species grid directly (takes ownership)
+    void setInitSpeciesGrid(std::unique_ptr<InitSpeciesGrid> species_grid,
+                            const QString &canopyFormula = QString(),
+                            bool normalizeOrphans = true);
+    /// configure sapling placement parameters (for programmatic/test setup)
+    void setSaplingOptions(const QString &lightFormula, double seedSourceWeight, double maxRepresentedStems);
 
     /// main function of stand initialization
     /// the function loads - depending on the XML project file - inits for a single resource unit, for polygons or a snapshot from a database.
     void processInit();
     /// this function is called *after* the init and after initial LIF-calculations.
-     void processAfterInit();
+    void processAfterInit();
 
     /// load a single tree file (picus or iland style). return number of trees loaded.
     int loadPicusFile(const QString &fileName, ResourceUnit *ru=nullptr, int stand_id=-1);
@@ -59,6 +76,7 @@ public:
     int loadSaplings(const QString &content, int stand_id, const QString &fileName=QString());
     // load regen in stand but consider also the light conditions on the ground
     int loadSaplingsLIF(int stand_id, const CSVFile &init, int low_index, int high_index);
+
 private:
     struct InitFileItem
     {
@@ -69,6 +87,47 @@ private:
         int age;
         double density;
     };
+
+    struct PlacedTree
+    {
+        ResourceUnit *ru;
+        Species *species;
+        QPoint lifPos;
+        float dbh;
+        float height;
+        int age;
+    };
+
+    struct StandInitStats
+    {
+        int trees = 0;
+        int canopyTrees = 0;
+        int exactMatch = 0;
+        int similarMatch = 0;
+        int mismatch = 0;
+        int heightFallbacks = 0;
+    };
+
+    struct StandTreeJob
+    {
+        int standId = 0;
+        const QVector<InitFileItem> *items = nullptr;
+        uint32_t seed = 0;
+        QVector<PlacedTree> placedTrees;
+        float standTopHeight = 0.f;
+        StandInitStats stats;
+    };
+
+    struct SaplingStandJob
+    {
+        int standId = 0;
+        const CSVFile *init = nullptr;
+        QVector<int> rows;
+        uint32_t seed = 0;
+        double totalTarget = 0.0;
+        int cohortsAdded = 0;
+    };
+
     /// load tree initialization from a file. return number of trees loaded.
     int loadInitFile(const QString &fileName, const QString &type, int stand_id=0, ResourceUnit *ru=nullptr);
     void executeiLandInit(ResourceUnit *ru); ///< shuffle tree positions
@@ -76,14 +135,34 @@ private:
     void copyTrees(); ///< helper function to quickly fill up the landscape by copying trees
     void evaluateDebugTrees(); ///< set debug-flag for trees by evaluating the param-value expression "debug_tree"
     int parseInitFile(const QStringList &content, const QString &fileName, ResourceUnit *ru=nullptr); ///< creates a list of InitFileItems from the init files' content
+
+    void prepareTreeExpressions();
+    void prepareLegacyPdfCdf();
+    void prepareSaplingOptions(const XmlHelper *xmlOpt = nullptr);
+    void computeStandTreesWeighted(StandTreeJob &job) const;
+    void computeStandTreesLegacy(StandTreeJob &job) const;
+    void commitPlacedTrees(const QVector<StandTreeJob> &jobs);
+    void computeStandSaplings(SaplingStandJob &job) const;
+
     Model *mModel;
     RandomCustomPDF *mRandom;
+    std::vector<double> mLegacyPdfCdf;
     QVector<InitFileItem> mInitItems;
     QHash<int, QVector<InitFileItem> > mStandInitItems;
     const MapGrid *mCurrentMap;
-    const MapGrid *mInitHeightGrid; ///< grid with tree heights
-    Expression *mHeightGridResponse; ///< response function to calculate fitting of pixels with pre-determined height
-    int mHeightGridTries; ///< maximum number of tries to land at pixel with fitting height
+    std::unique_ptr<InitHeightGrid> mInitHeightGrid; ///< 10m float canopy height constraint grid
+    std::unique_ptr<InitSpeciesGrid> mInitSpeciesGrid; ///< 10m RS species grid + affinity matrix
+    std::unique_ptr<Expression> mHeightGridResponse; ///< suitability as f(h / h_max)
+    std::unique_ptr<Expression> mCanopyWeightResponse; ///< canopy visibility alpha(r) in [0..1]
+    std::unique_ptr<Expression> mSaplingLightResponse; ///< sapling suitability as f(lightResponse)
+    AdultSpeciesGrid mAdultSpeciesGrid; ///< 10m adult species bitmask for sapling seed proximity
+    QHash<int, float> mStandTopHeights; ///< per-stand dominant height from tree init
+    int mHeightGridTries; ///< legacy maxTries kept for backward-compat path
+    double mStockingCap;
+    bool mNormalizeOrphanClasses;
+    double mSaplingSeedWeight;
+    double mSaplingMaxReprStems;
+    bool mSaplingOptionsReady;
 };
 
 #endif // STANDLOADER_H
