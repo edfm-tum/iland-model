@@ -1,0 +1,9 @@
+id;x;y;model.climate.tableName;model.site.availableNitrogen;model.site.soilDepth;model.site.pctSand;model.site.pctSilt;model.site.pctClay;model.site.youngLabileC;model.site.youngLabileN;model.site.youngRefractoryC;model.site.youngRefractoryN;model.site.somC;model.site.somN;model.site.somDecompRate
+1;0;0;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+2;1;0;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+3;2;0;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+4;3;0;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+5;0;1;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+6;1;1;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+7;2;1;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
+8;3;1;climate_montane;55.0;60;40;40;20;7000;75.0;4000;20.0;75000;3900;0.0165
