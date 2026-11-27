@@ -21,6 +21,7 @@
 
 #include <QFile>
 #include <QJSEngine>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QtTest/QtTest>
@@ -28,6 +29,7 @@
 
 #include "globalsettings.h"
 #include "helper.h"
+#include "management.h"
 #include "scriptglobal.h"
 
 namespace {
@@ -245,4 +247,20 @@ void TestScriptEngine::loadScriptErrorsAndFunctionStack()
     const QString fnRes = ScriptGlobal::executeJSFunction("failHere");
     QVERIFY(!fnRes.isEmpty());
     QVERIFY(ScriptGlobal::lastErrorMessage().contains("boom-from-fn"));
+}
+
+void TestScriptEngine::cppOwnershipSurvivesScriptEngineDestroy()
+{
+    GlobalSettings::instance()->resetScriptEngine();
+    QPointer<Management> mgmt = new Management();
+    QVERIFY(!mgmt.isNull());
+
+    // Simulate QCoreApplication::aboutToQuit destroying QJSEngine before Model::clear().
+    GlobalSettings::instance()->destroyScriptEngine();
+    QVERIFY2(!mgmt.isNull(), "QJSEngine must not delete C++-owned Management object");
+
+    delete mgmt.data();
+    QVERIFY(mgmt.isNull());
+
+    GlobalSettings::instance()->resetScriptEngine();
 }

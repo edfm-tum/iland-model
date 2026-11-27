@@ -59,6 +59,21 @@
 static QVector<int> picusSpeciesIds = QVector<int>() << 0 << 1 << 17;
 static QStringList iLandSpeciesIds = QStringList() << "piab" << "piab" << "fasy";
 
+static void validateSaplingInitColumns(const CSVFile &init)
+{
+    const int ispecies = init.columnIndex("species");
+    const int icount = init.columnIndex("count");
+    const int iheight = init.columnIndex("height");
+    const int iheightfrom = init.columnIndex("height_from");
+    const int iheightto = init.columnIndex("height_to");
+    const bool validSingleHeight = (iheight != -1 && iheightfrom == -1 && iheightto == -1);
+    const bool validHeightRange = (iheight == -1 && iheightfrom != -1 && iheightto != -1);
+    if (!validSingleHeight && !validHeightRange)
+        throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
+    if (ispecies == -1 || icount == -1)
+        throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
+}
+
 namespace {
 
 // evenlist / unevenlist: tentative order of pixel-indices (within a 5x5 grid) used as tree positions.
@@ -95,6 +110,7 @@ bool sortInitPixelUnlocked(const SInitPixel &s1, const SInitPixel &s2)
 struct PreGenTree
 {
     Species *species = nullptr;
+    int itemIdx = 0;
     int localSpIdx = 0;
     float dbh = 0.f;
     float height = 0.f;
@@ -147,6 +163,7 @@ StandLoader::StandLoader(Model *model)
       mHeightGridTries(10),
       mStockingCap(1.2),
       mNormalizeOrphanClasses(true),
+      mSpeciesWeight(0.98),
       mSaplingSeedWeight(0.45),
       mSaplingMaxReprStems(10000.0),
       mSaplingOptionsReady(false)
@@ -184,10 +201,12 @@ void StandLoader::setInitHeightGrid(std::unique_ptr<InitHeightGrid> height_grid,
 
 void StandLoader::setInitSpeciesGrid(std::unique_ptr<InitSpeciesGrid> species_grid,
                                      const QString &canopyFormula,
-                                     bool normalizeOrphans)
+                                     bool normalizeOrphans,
+                                     double speciesWeight)
 {
     mInitSpeciesGrid = std::move(species_grid);
     mNormalizeOrphanClasses = normalizeOrphans;
+    mSpeciesWeight = std::clamp(speciesWeight, 0.0, 1.0);
     QString exprStr = canopyFormula.isEmpty() ? QStringLiteral("polygon(x, 0.3,0, 0.7,1)") : canopyFormula;
     mCanopyWeightResponse = std::make_unique<Expression>(exprStr);
     prepareTreeExpressions();
@@ -300,6 +319,7 @@ void StandLoader::processInit()
     bool height_grid_enabled = xml.valueBool("heightGrid.enabled", false);
     mHeightGridTries = xml.valueInt("heightGrid.maxTries", 10, false);
     mStockingCap = xml.valueDouble("stockingCap", 1.2, false);
+    mSpeciesWeight = 0.98;
     mInitHeightGrid.reset();
     mInitSpeciesGrid.reset();
     mHeightGridResponse.reset();
@@ -341,6 +361,7 @@ void StandLoader::processInit()
         QString canopyExpr = xml.value("speciesGrid.canopyWeightFormula", "polygon(x, 0.3,0, 0.7,1)", false);
         mCanopyWeightResponse = std::make_unique<Expression>(canopyExpr);
         mNormalizeOrphanClasses = xml.valueBool("speciesGrid.normalizeOrphanClasses", true, false);
+        mSpeciesWeight = std::clamp(xml.valueDouble("speciesGrid.weight", 0.98, false), 0.0, 1.0);
     }
 
     prepareTreeExpressions();
@@ -504,6 +525,70 @@ void StandLoader::processInit()
                                      .arg(totalStats.trees)
                                      .arg(timer.elapsed())
                                      .arg(extra);
+            if (logLevelDebug()) {
+                for (const StandTreeJob &j : std::as_const(jobs)) {
+                    if (j.stats.trees <= 0 || j.stats.pixels <= 0)
+                        continue;
+                    const double nTr = static_cast<double>(j.stats.trees);
+                    QString sMatch;
+                    if (mInitSpeciesGrid && j.stats.canopyTrees > 0) {
+                        const double cd = static_cast<double>(j.stats.canopyTrees);
+                        sMatch = QString(", spMatch=%1%/%2%/%3%")
+                                     .arg(100.0 * j.stats.exactMatch / cd, 0, 'f', 1)
+                                     .arg(100.0 * j.stats.similarMatch / cd, 0, 'f', 1)
+                                     .arg(100.0 * j.stats.mismatch / cd, 0, 'f', 1);
+                    }
+                    QString rsHStr = (j.stats.nRsHMax > 0)
+                                         ? QString("%1m (max %2m)").arg(j.stats.meanRsHMax, 0, 'f', 1).arg(j.stats.maxRsHMax, 0, 'f', 1)
+                                         : QStringLiteral("none");
+                    qDebug().noquote() << QString("[Stand %1] area=%2ha (%3px), trees=%4, hTop=%5m, rsH=%6, load=%7 (max %8, cap %9), avg(wH=%10, wS=%11, wSt=%12)%13, fb=%14 (%15%)")
+                                              .arg(j.standId)
+                                              .arg(j.stats.areaHa, 0, 'f', 2)
+                                              .arg(j.stats.pixels)
+                                              .arg(j.stats.trees)
+                                              .arg(j.standTopHeight, 0, 'f', 1)
+                                              .arg(rsHStr)
+                                              .arg(j.stats.meanLoad, 0, 'f', 2)
+                                              .arg(j.stats.maxLoad, 0, 'f', 2)
+                                              .arg(j.stats.stockingCap, 0, 'f', 2)
+                                              .arg(j.stats.sumWH / nTr, 0, 'f', 3)
+                                              .arg(j.stats.sumWS / nTr, 0, 'f', 3)
+                                              .arg(j.stats.sumWStock / nTr, 0, 'f', 3)
+                                              .arg(sMatch)
+                                              .arg(j.stats.heightFallbacks)
+                                              .arg(100.0 * j.stats.heightFallbacks / nTr, 0, 'f', 1);
+
+                    for (const ItemInitStats &it : j.itemStats) {
+                        if (it.count <= 0)
+                            continue;
+                        const double cnt = static_cast<double>(it.count);
+                        QString pxHStr = (it.nPxHMax > 0)
+                                             ? QString("%1m").arg(it.sumPxHMax / it.nPxHMax, 0, 'f', 1)
+                                             : QStringLiteral("na");
+                        QString itSp;
+                        if (mInitSpeciesGrid && it.canopyTrees > 0) {
+                            const double cd = static_cast<double>(it.canopyTrees);
+                            itSp = QString(", sp=%1/%2/%3%")
+                                       .arg(100.0 * it.exactMatch / cd, 0, 'f', 0)
+                                       .arg(100.0 * it.similarMatch / cd, 0, 'f', 0)
+                                       .arg(100.0 * it.mismatch / cd, 0, 'f', 0);
+                        }
+                        qDebug().noquote() << QString("  [%1] %2 n=%3 h=%4m -> pxH=%5 | avg(wH=%6, wS=%7, raw=%8, wSt=%9) load=%10 | fb=%11%12")
+                                                  .arg(j.standId)
+                                                  .arg(it.speciesId)
+                                                  .arg(it.count)
+                                                  .arg(it.sumTreeH / cnt, 0, 'f', 1)
+                                                  .arg(pxHStr)
+                                                  .arg(it.sumWH / cnt, 0, 'f', 3)
+                                                  .arg(it.sumWS / cnt, 0, 'f', 3)
+                                                  .arg(it.sumRawSp / cnt, 0, 'f', 2)
+                                                  .arg(it.sumWStock / cnt, 0, 'f', 3)
+                                                  .arg(it.sumLoad / cnt, 0, 'f', 2)
+                                                  .arg(it.heightFallbacks)
+                                                  .arg(itSp);
+                    }
+                }
+            }
         } else {
             qDebug() << "finished setup of trees:" << totalStats.trees << "trees in" << jobs.size()
                      << "stands (" << timer.elapsed() << "ms).";
@@ -563,16 +648,8 @@ void StandLoader::processAfterInit()
         }
 
         // Validate columns early before parallel execution
-        if (init_file.rowCount() > 0) {
-            int ispecies = init_file.columnIndex("species");
-            int icount = init_file.columnIndex("count");
-            int iheightfrom = init_file.columnIndex("height_from");
-            int iheightto = init_file.columnIndex("height_to");
-            if ((iheightfrom == -1) ^ (iheightto == -1))
-                throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
-            if (ispecies == -1 || icount == -1)
-                throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
-        }
+        if (init_file.rowCount() > 0)
+            validateSaplingInitColumns(init_file);
 
         // Group rows by stand_id in deterministic sorted order (handles non-contiguous rows too).
         QMap<int, QVector<int>> rowsByStand;
@@ -1062,6 +1139,23 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
     const double areaFactor = grid->area(job.standId) / cRUArea;
     std::mt19937 rng(job.seed);
 
+    job.stats.areaHa = areaFactor;
+    job.stats.pixels = M;
+    double sumRsH = 0.0;
+    int nRsH = 0;
+    double maxRsH = 0.0;
+    for (int j = 0; j < M; ++j) {
+        if (pixelHMax[static_cast<size_t>(j)] >= 0.f) {
+            double h = static_cast<double>(pixelHMax[static_cast<size_t>(j)]);
+            sumRsH += h;
+            maxRsH = std::max(maxRsH, h);
+            ++nRsH;
+        }
+    }
+    job.stats.nRsHMax = nRsH;
+    job.stats.meanRsHMax = (nRsH > 0) ? (sumRsH / nRsH) : 0.0;
+    job.stats.maxRsHMax = maxRsH;
+
     // Pre-generate all trees in this stand with actual sampled heights and
     // Reineke loads (fraction of space taken up by the tree on a pixel)
     QVector<PreGenTree> trees;
@@ -1070,7 +1164,11 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
     std::vector<float> heights;
     double totalLoad = 0.0;
 
-    for (const InitFileItem &item : *job.items) {
+    job.itemStats.resize(job.items->size());
+    for (int itemIdx = 0; itemIdx < job.items->size(); ++itemIdx) {
+        const InitFileItem &item = (*job.items)[itemIdx];
+        if (item.species)
+            job.itemStats[itemIdx].speciesId = item.species->id();
         int count = static_cast<int>(item.count * areaFactor + 0.5);
         if (count <= 0)
             continue;
@@ -1081,7 +1179,7 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             globalToLocalSp.insert(spIdx, localSp);
             standSpeciesIndices.push_back(spIdx);
         }
-        const double rReineke = item.species->saplingGrowthParameters().ReinekesR;
+        const double rReineke = StandInitMath::adultReinekeR(item.species->lightResponseClass());
         const double itemDensity = std::clamp(item.density, -1.0, 1.0);
 
         trees.reserve(trees.size() + count);
@@ -1092,6 +1190,7 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             double load = StandInitMath::reinekeLoad(dbh, rReineke);
             PreGenTree t;
             t.species = item.species;
+            t.itemIdx = itemIdx;
             t.localSpIdx = localSp;
             t.dbh = static_cast<float>(dbh);
             t.height = static_cast<float>(h);
@@ -1110,6 +1209,9 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
     job.standTopHeight = static_cast<float>(StandInitMath::standTopHeight(std::move(heights), areaFactor));
     const double meanLoad = totalLoad / static_cast<double>(M);
     const double lMax = (mStockingCap > 0.0) ? std::max(mStockingCap, 1.1 * meanLoad) : 0.0;
+    job.stats.meanLoad = meanLoad;
+    job.stats.stockingCap = lMax;
+    const bool collectDebug = logLevelDebug();
 
     std::vector<float> standRawScores;
     if (mInitSpeciesGrid) {
@@ -1156,9 +1258,23 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             treeGroup[idx] = g;
         }
 
+        std::vector<double> wHBin(static_cast<size_t>(M), 1.0);
+        std::vector<uint8_t> fbBin(static_cast<size_t>(M), 0);
+        if (mInitHeightGrid) {
+            for (int j = 0; j < M; ++j) {
+                bool fb = false;
+                // (1) height score
+                // response for height of current bin relative RS height (if available)
+                wHBin[static_cast<size_t>(j)] = StandInitMath::heightFitWeight(
+                    hBin, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get(), fb);
+                // remember if a fallback was triggered in heightFitWeight
+                fbBin[static_cast<size_t>(j)] = fb ? 1 : 0;
+            }
+        }
+
         const int G = groups.size();
         std::vector<std::vector<double>> wRS(static_cast<size_t>(G), std::vector<double>(static_cast<size_t>(M), 1.0));
-        std::vector<std::vector<uint8_t>> fbFlags(static_cast<size_t>(G), std::vector<uint8_t>(static_cast<size_t>(M), 0));
+        std::vector<std::vector<double>> wSpBin(static_cast<size_t>(G), std::vector<double>(static_cast<size_t>(M), 1.0));
         QVector<SumTree> sumTrees(G);
 
         // Part 1: preprocess weights
@@ -1170,14 +1286,7 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             // calculate static weights (species affinity x height fit) for
             // all pixels for the current height bin and species
             for (int j = 0; j < M; ++j) {
-                bool fb = false;
-                // (1) height score
-                // response for height of current bin relative RS height (if available)
-                double wH = mInitHeightGrid
-                                ? StandInitMath::heightFitWeight(hBin, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get(), fb)
-                                : 1.0;
-                // remember if a fallback was triggered in heightFitWeight
-                fbFlags[static_cast<size_t>(g)][static_cast<size_t>(j)] = fb ? 1 : 0;
+                const double wH = wHBin[static_cast<size_t>(j)];
 
                 double relH = 1.0;
                 if (mInitHeightGrid && pixelHMax[static_cast<size_t>(j)] > 0.f)
@@ -1190,12 +1299,13 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
                 // (high species weight only where the satellite can see it well, not in lower crown
                 double rawSp = mInitSpeciesGrid ? static_cast<double>(standRawScores[spOffset + static_cast<size_t>(j)]) : 1.0;
                 double wS = mInitSpeciesGrid
-                                ? StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get())
+                                ? StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get(), mSpeciesWeight)
                                 : 1.0;
 
                 // (3) calculate static weight (height x species)
                 double staticW = wH * wS;
                 wRS[static_cast<size_t>(g)][static_cast<size_t>(j)] = staticW;
+                wSpBin[static_cast<size_t>(g)][static_cast<size_t>(j)] = wS;
                 // update sumTree with current stocking load
                 sumTrees[g].setLeaf(j, staticW * StandInitMath::stockingWeight(pixelLoad[static_cast<size_t>(j)], gk.density, lMax));
             }
@@ -1204,11 +1314,9 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             // If user-supplied species matrix gave zero everywhere for this group, fall back to height + stocking.
             if (sumTrees[g].total() <= 0.0 && mInitSpeciesGrid) {
                 for (int j = 0; j < M; ++j) {
-                    bool fb = false;
-                    double wH = mInitHeightGrid
-                                    ? StandInitMath::heightFitWeight(hBin, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get(), fb)
-                                    : 1.0;
+                    const double wH = wHBin[static_cast<size_t>(j)];
                     wRS[static_cast<size_t>(g)][static_cast<size_t>(j)] = wH;
+                    wSpBin[static_cast<size_t>(g)][static_cast<size_t>(j)] = 1.0;
                     sumTrees[g].setLeaf(j, wH * StandInitMath::stockingWeight(pixelLoad[static_cast<size_t>(j)], gk.density, lMax));
                 }
                 sumTrees[g].build();
@@ -1231,10 +1339,14 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             treesOnPixel[j].push_back(ti);
 
             // collect stats
+            const bool isFb = fbBin[static_cast<size_t>(j)] != 0;
             ++job.stats.trees;
-            if (fbFlags[static_cast<size_t>(g)][static_cast<size_t>(j)])
+            if (isFb)
                 ++job.stats.heightFallbacks;
 
+            double rawSpVal = 1.0;
+            bool isCanopyTree = false;
+            int matchClass = -1;
             if (mInitSpeciesGrid) {
                 double relH = 1.0;
                 if (mInitHeightGrid && pixelHMax[static_cast<size_t>(j)] > 0.f)
@@ -1242,16 +1354,51 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
                 else if (job.standTopHeight > 0.f)
                     relH = static_cast<double>(t.height) / static_cast<double>(job.standTopHeight);
 
+                rawSpVal = static_cast<double>(standRawScores[static_cast<size_t>(t.localSpIdx * M + j)]);
                 // collect stats for upper-canopy trees
                 if (relH >= 0.7) {
+                    isCanopyTree = true;
                     ++job.stats.canopyTrees;
-                    float rawSp = standRawScores[static_cast<size_t>(t.localSpIdx * M + j)];
-                    if (rawSp >= 0.9f)
+                    if (rawSpVal >= 0.9) {
+                        matchClass = 0;
                         ++job.stats.exactMatch;
-                    else if (rawSp >= 0.2f)
+                    } else if (rawSpVal >= 0.2) {
+                        matchClass = 1;
                         ++job.stats.similarMatch;
-                    else
+                    } else {
+                        matchClass = 2;
                         ++job.stats.mismatch;
+                    }
+                }
+            }
+
+            if (collectDebug) {
+                const double wH = wHBin[static_cast<size_t>(j)];
+                const double wS = wSpBin[static_cast<size_t>(g)][static_cast<size_t>(j)];
+                const double wStock = StandInitMath::stockingWeight(pixelLoad[static_cast<size_t>(j)], t.density, lMax);
+                job.stats.sumWH += wH;
+                job.stats.sumWS += wS;
+                job.stats.sumWStock += wStock;
+
+                ItemInitStats &itStats = job.itemStats[t.itemIdx];
+                ++itStats.count;
+                itStats.sumTreeH += static_cast<double>(t.height);
+                if (pixelHMax[static_cast<size_t>(j)] >= 0.f) {
+                    itStats.sumPxHMax += static_cast<double>(pixelHMax[static_cast<size_t>(j)]);
+                    ++itStats.nPxHMax;
+                }
+                itStats.sumWH += wH;
+                itStats.sumWS += wS;
+                itStats.sumRawSp += rawSpVal;
+                itStats.sumWStock += wStock;
+                itStats.sumLoad += pixelLoad[static_cast<size_t>(j)];
+                if (isFb)
+                    ++itStats.heightFallbacks;
+                if (isCanopyTree) {
+                    ++itStats.canopyTrees;
+                    if (matchClass == 0) ++itStats.exactMatch;
+                    else if (matchClass == 1) ++itStats.similarMatch;
+                    else ++itStats.mismatch;
                 }
             }
 
@@ -1266,6 +1413,9 @@ void StandLoader::computeStandTreesWeighted(StandTreeJob &job) const
             }
         }
     }
+
+    for (double ld : pixelLoad)
+        job.stats.maxLoad = std::max(job.stats.maxLoad, ld);
 
     // **************************************
     // Finalize tree position by setting
@@ -1601,6 +1751,7 @@ void StandLoader::computeStandSaplings(SaplingStandJob &job) const
     }
 
     const CSVFile &init = *job.init;
+    validateSaplingInitColumns(init);
     const int ispecies = init.columnIndex("species");
     const int icount = init.columnIndex("count");
     const int iheight = init.columnIndex("height");
@@ -1609,10 +1760,6 @@ void StandLoader::computeStandSaplings(SaplingStandJob &job) const
     const int iage = init.columnIndex("age");
     const int itopage = init.columnIndex("age4m");
     const int iminlif = init.columnIndex("min_lif");
-    if ((iheightfrom == -1) ^ (iheightto == -1))
-        throw IException("Error while loading saplings: height not correctly provided. Use either 'height' or 'height_from' and 'height_to'.");
-    if (ispecies == -1 || icount == -1)
-        throw IException("Error while loading saplings: columns 'species' or 'count' are missing!!");
 
     const SpeciesSet *set = mModel->speciesSet();
     if (!set)
@@ -1736,7 +1883,7 @@ void StandLoader::computeStandSaplings(SaplingStandJob &job) const
                 else if (standTopH > 0.f)
                     relH = hMid / static_cast<double>(standTopH);
                 const double rawSp = static_cast<double>(standRawScores[static_cast<size_t>(localSp * M + j)]);
-                wS = StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get());
+                wS = StandInitMath::canopyAttenuatedSpeciesScore(rawSp, relH, mCanopyWeightResponse.get(), mSpeciesWeight);
             }
 
             mult10m[static_cast<size_t>(j)] = wSeed * wH * wS;

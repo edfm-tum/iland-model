@@ -1,0 +1,148 @@
+---
+title: "Using canopy height and species maps"
+---
+
+Remote-sensing products such as LiDAR-derived canopy height models (CHMs) and satellite-based tree species classifications add fine-grained within-stand spatial structure when initializing forest stands from diameter distributions. Instead of distributing trees across a stand solely by stand-level basal area rules, iLand combines a 10 m canopy height raster (`heightGrid`), a 10 m categorical species raster (`speciesGrid`), and a local Reineke stocking constraint into a unified probabilistic placement algorithm. Both grids require stand polygons (`model.initialization.mode` set to `standgrid` or `map` together with `model.world.standGrid.enabled = true`) and apply to distribution-based tree tables (`model.initialization.type = distribution` or `iland`) as well as subsequent regeneration placement (`saplingFile`).
+
+## General idea and weighting scheme
+
+When at least one remote-sensing grid is enabled (and the distribution table does not use the legacy single-species pixel-locking mode with `density > 1`), `StandLoader` switches from sequential basal-area sorting to weighted tallest-first sampling on each stand polygon in parallel. After scaling row stem counts by stand area and drawing individual diameters $d$ and heights $h$ from the inventory table, trees are grouped into logarithmic height bins of roughly 10% relative width ($\lfloor 10 \cdot \ln(\max(1, h)) \rfloor$) and processed from the tallest canopy bin downward. Placing dominant trees first establishes an accurate vertical canopy structure on each 10 m pixel before sub-canopy cohorts are allocated, and deterministic per-stand random number streams ensure bit-identical results regardless of thread count.
+
+For a height bin with mean tree height $h_{\text{bin}}$ and species $s$, every valid $10\times 10\text{ m}$ pixel $j$ inside the stand receives a dynamic placement weight composed of three multiplicative factors:
+
+$$
+W(j) = w_H(h_{\text{bin}}, h_{\max,j}) \cdot w_S(s, h_{\text{bin}}, j) \cdot w_{\text{stock}}(L_j, d, L_{\max})
+$$
+
+Here $w_H \in (0, 1]$ measures how well the tree height fits the pixel canopy height $h_{\max,j}$, $w_S \in (0, 1]$ reflects the canopy-attenuated affinity between species $s$ and the pixel's remote-sensing species class, and $w_{\text{stock}}$ regulates local pixel crowding from the accumulated Reineke stocking load $L_j$. Pixel indices are stored in a binary `SumTree`, allowing each tree to be sampled in $O(\log M)$ time without rejection loops; if user-provided species weights happen to yield zero total weight across the entire stand for a species group, placement falls back smoothly to $w_H \cdot w_{\text{stock}}$.
+
+Local crowding is tracked on every 10 m pixel ($0.01\text{ ha}$) via the relative Reineke stocking contribution of each placed tree:
+
+$$
+L_{\text{tree}} = \frac{(\max(\text{dbh}, 0.25) / 25)^{1.605}}{R_{\text{adult}} / 100}, \qquad R_{\text{adult}} = 800 + 100 \cdot (\text{clamp}(\text{lightResponseClass}, 1, 5) - 1)
+$$
+
+The species-specific adult reference density $R_{\text{adult}}$ ranges mildly from 800 stems/ha at $d_g = 25\text{ cm}$ for very light-demanding pioneers (`lightResponseClass = 1`) up to 1,200 stems/ha for very shade-tolerant climax species (`lightResponseClass = 5`), keeping relative load near $L \approx 1.0$ at full stand stocking. A soft threshold $L_{\max} = \max(\text{stockingCap},\, 1.1 \cdot \bar{L})$ prevents severe over-packing in individual pixels while still letting stands with high total basal area fit when $\bar{L}$ exceeds `stockingCap`:
+
+$$
+w_{\text{stock}}(L, d, L_{\max}) = w_{\text{cap}}(L, L_{\max}) \cdot \begin{cases} \exp(-2.5 \cdot d \cdot L) & d > 0 \\ 1 + 4 \cdot (-d) \cdot \min(L, L_{\max}) & d < 0 \\ 1 & d = 0 \end{cases}
+$$
+
+Above $L_{\max}$, the overflow penalty $w_{\text{cap}} = \exp(-3 \cdot (L - L_{\max}))$ smoothly diverts additional trees onto less crowded pixels (with zero `density` defaulting to uniform fill until $L_{\max}$ is reached). Once adult trees are committed and initial light patterns (`LIF`) are computed, optional Phase 2 sapling placement (`saplings.*`) scores every free $2\times 2\text{ m}$ cell by combining species light suitability (`saplings.lightFormula`), 30 m ($3\times 3$ 10 m neighborhood) adult conspecific proximity (`saplings.seedSourceWeight`), sapling-height compatibility against `heightGrid` (never penalizing saplings under a taller canopy), canopy-attenuated `speciesGrid` scores for saplings $\ge 1.5\text{ m}$ or in open regeneration stands, and a stem-count cap (`saplings.maxRepresentedStems`) to prevent Reineke stem-number explosion for small cohorts.
+
+## Canopy height maps (`heightGrid`)
+
+A canopy height map supplies a continuous top-canopy height $h_{\max,j}$ (m) for each 10 m pixel across the landscape, typically generated from airborne LiDAR or stereo photogrammetry. Both GeoTIFF (`.tif`) and ESRI ASCII (`.asc`) rasters are supported, including `nan` / `NA` values written by tools such as R `terra::writeRaster`. Pixel centers are sampled in metric project coordinates at 10 m grid resolution; non-finite, negative, or NoData cells receive neutral height weight $w_H = 1.0$.
+
+Height suitability is evaluated from the ratio $x = h_{\text{bin}} / h_{\max,j}$ using the [expression engine](expression.qmd) formula configured in `model.initialization.heightGrid.fitFormula`. The default curve `polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)` rises linearly from 0 at ground level to 1.0 at 80% of pixel canopy height, maintains a plateau of 1.0 up to 110% (accounting for slight smoothing in remote-sensing CHMs), and tapers back to 0 at 125%. Because trees with `fitFormula(x) > 0` have weight $\min(\text{fitFormula}(x), 1.0)$, cohorts matching the pixel's top canopy layer are strongly favored while shorter cohorts remain eligible in sub-canopy strata.
+
+Instead of failing after a fixed number of random retries, the weighted algorithm assigns small smooth fallback weights whenever `fitFormula(x) <= 0` or a pixel is mapped as an open canopy gap ($h_{\max,j} = 0\text{ m}$). Canopy gaps receive a very small weight of $10^{-6}$, keeping gaps open unless a stand has virtually no stocked pixels, whereas heights exceeding the upper tolerance of `fitFormula` decay smoothly according to $10^{-3} \cdot \exp(-3 \cdot |x - 1|)$. Consequently, tall canopy trees only spill into lower height pixels when taller remote-sensing pixels are missing or exhausted, and gap pixels are respected automatically without hard failures. Note that `heightGrid.maxTries` is only used by the legacy pixel-locking path (`density > 1` without `speciesGrid`) and is ignored in weighted mode.
+
+## Tree species maps (`speciesGrid`)
+
+Because remote-sensing tree species classifications typically resolve broad species groups or dominant genera rather than every rare minor species present in an inventory, iLand decouples the raster class codes from simulation species via a CSV affinity matrix (`model.initialization.speciesGrid.mappingFileName`). The raster file (`fileName`) is a 10 m categorical integer grid (`.tif` or `.asc`), and any negative value, `-1`, `NoData`, or code absent from the mapping table is treated as unclassified.
+
+The mapping CSV file uses comma or semicolon delimiters, supports `#` comment lines, contains a `species` identifier column plus one column per remote-sensing class, and includes a row labeled `code` (or `_code`) giving the integer raster code for each column. Rows list lowercase iLand species IDs (for example `piab`, `fasy`, `quro`) and affinity values in `[0, 1]`, where `1.0` indicates an exact class match, intermediate values such as `0.3`–`0.5` represent ecologically or spectrally similar genera, and `0.0` indicates a mismatch. Optional group fallback rows `*conifer`, `*broadleaved`, and `*default` supply default weights for any active project species omitted from the table, in that order of precedence, while rows for inactive species are ignored so one mapping file can be shared across projects. An excerpt for typical Central European classes illustrates the layout:
+
+```csv
+species,Birch,Beech,Oak,Spruce,Pine,Larch,Fir,OtherBroadleaf
+code,2,3,5,8,9,10,14,16
+abal,0,0,0,0.4,0,0,1,0
+fasy,0,1,0.2,0,0,0,0,0.3
+lade,0,0,0,0,0.4,1,0,0
+piab,0,0,0,1,0,0,0.4,0
+pisy,0,0,0,0,1,0,0,0
+quro,0,0,1,0,0,0,0,0.3
+*conifer,0,0,0,0.3,0.3,0.3,0.3,0
+*broadleaved,0.3,0.3,0.3,0,0,0,0,0.4
+```
+
+Before scoring pixels within a stand, iLand optionally applies orphan-class normalization (`normalizeOrphanClasses = true`, default). Remote-sensing maps occasionally classify pixels into a class (for example `Oak`) whose target species do not appear at all in that polygon's inventory list; without normalization, every tree in the stand receives near-zero weight on those pixels, turning them into artificial empty holes. When `normalizeOrphanClasses` is enabled, each class column $k$ present on the map is scaled by the maximum affinity achieved by any species actually initialized in that stand, $A_{\text{raw}}(s, j) = A(s, k_j) / \max_{s' \in \text{stand}} A(s', k_j)$ (falling back to `1.0` if no stand species has a positive affinity in column $k$). Unmapped or NoData pixels within the stand are filled with the species' mean score over classified stand pixels so they act neutrally.
+
+Because optical and LiDAR sensors observe upper-canopy crowns much more reliably than suppressed understory trees, the raw affinity score $A_{\text{raw}}$ is blended toward neutral `1.0` as relative tree height decreases, scaled by `speciesGrid.weight` ($w_{\text{sp}}$, default `0.98`):
+
+$$
+\alpha_{\text{eff}} = w_{\text{sp}} \cdot \text{clamp}\!\big(f_{\text{canopy}}(\text{clamp}(h_{\text{bin}} / h_{\text{ref}}, 0, 1.5)),\, 0,\, 1\big), \qquad w_S = (1 - \alpha_{\text{eff}}) + \alpha_{\text{eff}} \cdot A_{\text{raw}}
+$$
+
+Here $h_{\text{ref}}$ is pixel $h_{\max,j}$ (or stand dominant height $h_{\text{top}}$ when `heightGrid` is disabled). With the default `canopyWeightFormula = polygon(x, 0.3,0, 0.7,1)`, trees below 30% of canopy height ignore the species map ($w_S = 1$), intermediate strata transition linearly, and upper-canopy trees ($\ge 70\%$) apply the full weight `weight = 0.98`. Keeping `weight` slightly below `1.0` leaves a small mismatch floor of $1 - w_{\text{sp}} = 0.02$ so that a tall tree whose species class happens to disagree with its height-matched pixels still strongly prefers height-matching pixels (`wH ~ 1.0 * 0.02 = 0.02`) over height-mismatched patches (`wH ~ 1e-6` or `1e-3`). Reducing `weight` (for example to `0.85`–`0.95`) lets users smoothly dial down species-map influence when thematic accuracy is low, whereas setting `weight = 1.0` allows `0` affinity entries to act as hard vetoes.
+
+## XML settings reference
+
+All keys below reside under `<model><initialization>` in the [project file](project-file.qmd); the full global schema is also listed in the [project file reference](project-file-reference.qmd).
+
+| XML Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `stockingCap` | numeric | `1.2` | Soft Reineke relative stocking cap per 10 m pixel above which excess stems smoothly spill into lower-stocked pixels; effective stand cap is $\max(\text{stockingCap}, 1.1 \cdot \bar{L})$ (`0` disables). |
+| `heightGrid.enabled` | boolean | `false` | Enables top-canopy height weighting using a 10 m canopy height raster. |
+| `heightGrid.fileName` | file | *(empty)* | Path (relative to `system.path.init`) to the 10 m GeoTIFF or ESRI ASCII height raster. |
+| `heightGrid.fitFormula` | expression | `polygon(x,0,0,0.8,1,1.1,1,1.25,0)` | Expression in `x = h / h_max` returning relative suitability in `[0..1]`. |
+| `heightGrid.maxTries` | integer | `10` | Maximum rejection tries in legacy `density > 1` pixel-locking mode (unused in weighted mode). |
+| `speciesGrid.enabled` | boolean | `false` | Enables species weighting using a 10 m categorical species raster and CSV mapping matrix. |
+| `speciesGrid.fileName` | file | *(empty)* | Path (relative to `system.path.init`) to the 10 m categorical species raster (`.tif` or `.asc`). |
+| `speciesGrid.mappingFileName` | file | *(empty)* | Path (relative to `system.path.init`) to the CSV species-to-class affinity matrix. |
+| `speciesGrid.canopyWeightFormula` | expression | `polygon(x, 0.3,0, 0.7,1)` | Attenuation factor in `[0..1]` as a function of relative height `x = h / h_ref`. |
+| `speciesGrid.weight` | numeric | `0.98` | Upper-canopy species influence in `(0..1]`; sets the mismatch floor `1 - weight`. |
+| `speciesGrid.normalizeOrphanClasses` | boolean | `true` | Rescales RS class columns whose exact species are missing from a stand to the best-matching species present. |
+| `saplings.lightFormula` | expression | `polygon(x, 0,0.05, 0.1,0.7, 0.4,1)` | Maps 2 m cell `lightResponse` (`x`) to sapling placement weight; empty disables light-guided placement. |
+| `saplings.seedSourceWeight` | numeric | `0.45` | Baseline weight outside a 30 m ($3\times 3$ pixel) neighborhood of adult conspecifics (`1.0` disables). |
+| `saplings.maxRepresentedStems` | numeric | `10000` | Caps represented stems/ha per 2 m cell during sapling cohort target counting (`0` uses uncapped Reineke). |
+
+A minimal configuration enabling both canopy height and species maps alongside light- and seed-guided saplings looks as follows:
+
+```xml
+<initialization>
+  <mode>standgrid</mode>
+  <type>distribution</type>
+  <file>init_trees.csv</file>
+  <saplingFile>init_saplings.csv</saplingFile>
+  <stockingCap>1.2</stockingCap>
+  <heightGrid>
+    <enabled>true</enabled>
+    <fileName>chm_10m.tif</fileName>
+    <fitFormula>polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)</fitFormula>
+  </heightGrid>
+  <speciesGrid>
+    <enabled>true</enabled>
+    <fileName>species_10m.tif</fileName>
+    <mappingFileName>species_mapping.csv</mappingFileName>
+    <canopyWeightFormula>polygon(x, 0.3,0, 0.7,1)</canopyWeightFormula>
+    <weight>0.98</weight>
+    <normalizeOrphanClasses>true</normalizeOrphanClasses>
+  </speciesGrid>
+  <saplings>
+    <lightFormula>polygon(x, 0,0.05, 0.1,0.7, 0.4,1)</lightFormula>
+    <seedSourceWeight>0.45</seedSourceWeight>
+    <maxRepresentedStems>10000</maxRepresentedStems>
+  </saplings>
+</initialization>
+```
+
+## Diagnostic log output
+
+At `Info` log level, `StandLoader` always reports one landscape summary line covering placement time, upper-canopy species agreement, and height fallback count (plus a second summary line when `saplingFile` is initialized). Setting `system.settings.logLevel` to `Debug` prints an additional summary for every stand followed by one indented diagnostic line for every non-empty row in the tree distribution table:
+
+```text
+Stand initialization: 12 stands, 1491623 trees placed in 1264 ms, canopy species match: 66.6% exact, 25.1% similar, 8.3% mismatch, height fallbacks: 0 (0.0%).
+[Stand 4] area=61.34ha (6134px), trees=79908, hTop=19.1m, rsH=25.8m (max 36.0m), load=0.59 (max 2.37, cap 1.20), avg(wH=0.540, wS=0.957, wSt=0.996), spMatch=72.9%/7.5%/19.6%, fb=0 (0.0%)
+  [4] piab n=25818 h=8.9m -> pxH=24.8m | avg(wH=0.487, wS=0.971, raw=0.94, wSt=0.995) load=0.55 | fb=0, sp=91/8/1%
+  [4] fasy n=1270 h=31.7m -> pxH=27.9m | avg(wH=0.838, wS=0.326, raw=0.31, wSt=0.981) load=0.23 | fb=0, sp=29/0/71%
+```
+
+Upper-canopy match classes are evaluated exclusively on trees whose placed height reaches at least 70% of their reference canopy height ($h_{\text{tree}} / h_{\text{ref}} \ge 0.7$), classifying normalized raw affinity $\ge 0.9$ as `exact`, $[0.2, 0.9)$ as `similar`, and $< 0.2$ as `mismatch`.
+
+| Field | Scope | Meaning |
+| :--- | :--- | :--- |
+| `area` / `px` | Stand | Polygon area in hectares and valid 10 m pixel count (`100 px = 1 ha`). |
+| `trees` / `n` | Stand / Row | Placed trees in the stand or from that specific init-table row (`round(count * areaHa)`). |
+| `hTop` | Stand | Dominant inventory height $h_{100}$ from the tallest $\min(100 \cdot \text{areaHa}, 0.2 \cdot N)$ trees (fallback denominator when `heightGrid` is off). |
+| `rsH (max)` | Stand | Mean and maximum valid `heightGrid` pixel height across the stand (`none` when `heightGrid` is disabled). |
+| `h -> pxH` | Row | Mean initialized tree height of the row compared with the mean `heightGrid` height of the pixels where those trees landed. |
+| `load (max, cap)` | Stand | Stand mean adult Reineke load per 10 m pixel ($1.0 \approx$ full stocking), highest single-pixel final load, and active cap $L_{\max}$. |
+| `load` | Row | Mean pre-existing Reineke load already on the landing pixel right before placing each tree in that row (low for tallest cohorts placed first). |
+| `avg(wH, wS, wSt)` | Stand / Row | Mean height fit weight $w_H$, canopy-attenuated species weight $w_S$, and stocking weight $w_{\text{stock}}$ recorded across placed trees. |
+| `raw` | Row | Mean unattenuated raw species affinity score ($0..1$, after orphan normalization) across all trees in the row, including suppressed understory cohorts. |
+| `spMatch` / `sp` | Stand / Row | `exact / similar / mismatch` percentages over upper-canopy trees ($h / h_{\text{ref}} \ge 0.7$); omitted on a row if no tree reaches that threshold. |
+| `fb` | Stand / Row | Count (and stand %) of height-fallback placements where `fitFormula(x) <= 0` or the landing pixel had `hMax = 0`. |
+
+When diagnosing real landscapes, comparing `hTop` against `rsH` reveals temporal offsets or scaling mismatches between inventory records and the remote-sensing CHM (if `hTop` sits well below `rsH`, small cohorts appear sub-canopy with low `wH` and neutral `wS` near `1.0`). High `fb` counts usually indicate inventory trees taller than the CHM ceiling, which either calls for widening `fitFormula`'s upper tail or verifying raster units, while `load` values rising well past `cap` in specific stands point either to `weight = 1.0` hard-vetoing height-matching pixels or scarce species concentrating onto very few classified pixels.

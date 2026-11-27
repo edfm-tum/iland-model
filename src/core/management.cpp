@@ -63,6 +63,7 @@ Management::Management()
     // setup the scripting engine
     mEngine = GlobalSettings::instance()->scriptEngine();
     QJSValue objectValue = mEngine->newQObject(this);
+    QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
     mEngine->globalObject().setProperty("management", objectValue);
 
     // default values for removal fractions
@@ -72,6 +73,7 @@ Management::Management()
     mRemoveStem = 1.;
 
     mTree = new ScriptTree();
+    mTree->setParent(this); // avoid JavaScriptOwnership
     mTreeValue = mEngine->newQObject(mTree);
 
 }

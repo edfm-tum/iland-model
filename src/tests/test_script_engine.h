@@ -30,6 +30,7 @@ private slots:
     void scriptGridOperationsAndGarbageCollection();
     void jsCsvFileAndFactoryObjects();
     void loadScriptErrorsAndFunctionStack();
+    void cppOwnershipSurvivesScriptEngineDestroy();
 };
 
 #endif // TEST_SCRIPT_ENGINE_H

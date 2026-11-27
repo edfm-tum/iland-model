@@ -53,7 +53,8 @@ public:
     /// set an RS species grid directly (takes ownership)
     void setInitSpeciesGrid(std::unique_ptr<InitSpeciesGrid> species_grid,
                             const QString &canopyFormula = QString(),
-                            bool normalizeOrphans = true);
+                            bool normalizeOrphans = true,
+                            double speciesWeight = 0.98);
     /// configure sapling placement parameters (for programmatic/test setup)
     void setSaplingOptions(const QString &lightFormula, double seedSourceWeight, double maxRepresentedStems);
 
@@ -98,14 +99,44 @@ private:
         int age;
     };
 
+    struct ItemInitStats
+    {
+        QString speciesId;
+        int count = 0;
+        double sumTreeH = 0.0;
+        double sumPxHMax = 0.0;
+        int nPxHMax = 0;
+        double sumWH = 0.0;
+        double sumWS = 0.0;
+        double sumRawSp = 0.0;
+        double sumWStock = 0.0;
+        double sumLoad = 0.0;
+        int heightFallbacks = 0;
+        int canopyTrees = 0;
+        int exactMatch = 0;
+        int similarMatch = 0;
+        int mismatch = 0;
+    };
+
     struct StandInitStats
     {
+        double areaHa = 0.0;
+        int pixels = 0;
         int trees = 0;
         int canopyTrees = 0;
         int exactMatch = 0;
         int similarMatch = 0;
         int mismatch = 0;
         int heightFallbacks = 0;
+        double meanLoad = 0.0;
+        double maxLoad = 0.0;
+        double stockingCap = 0.0;
+        double meanRsHMax = 0.0;
+        double maxRsHMax = 0.0;
+        int nRsHMax = 0;
+        double sumWH = 0.0;
+        double sumWS = 0.0;
+        double sumWStock = 0.0;
     };
 
     struct StandTreeJob
@@ -116,6 +147,7 @@ private:
         QVector<PlacedTree> placedTrees;
         float standTopHeight = 0.f;
         StandInitStats stats;
+        QVector<ItemInitStats> itemStats;
     };
 
     struct SaplingStandJob
@@ -160,6 +192,7 @@ private:
     int mHeightGridTries; ///< legacy maxTries kept for backward-compat path
     double mStockingCap;
     bool mNormalizeOrphanClasses;
+    double mSpeciesWeight;
     double mSaplingSeedWeight;
     double mSaplingMaxReprStems;
     bool mSaplingOptionsReady;

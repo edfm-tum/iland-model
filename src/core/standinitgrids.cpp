@@ -452,6 +452,7 @@ void InitSpeciesGrid::computeStandScores(const QVector<QPoint> &pixelOffsets,
 
     // calc max affinity for each RS code based on initialized species
     std::vector<float> colMax(static_cast<size_t>(mClassCount), 1.0f);
+    std::vector<uint8_t> colAllZero(static_cast<size_t>(mClassCount), 0);
     if (normalizeOrphans) {
         for (int k = 0; k < mClassCount; ++k) {
             float mx = 0.0f;
@@ -462,6 +463,8 @@ void InitSpeciesGrid::computeStandScores(const QVector<QPoint> &pixelOffsets,
             }
             if (mx > 0.0f)
                 colMax[static_cast<size_t>(k)] = mx;
+            else
+                colAllZero[static_cast<size_t>(k)] = 1;
         }
     }
 
@@ -478,7 +481,9 @@ void InitSpeciesGrid::computeStandScores(const QVector<QPoint> &pixelOffsets,
         for (int j = 0; j < M; ++j) {
             int16_t col = cols[static_cast<size_t>(j)];
             if (col >= 0 && col < mClassCount) {
-                float val = mAffinity[affBase + static_cast<size_t>(col)] / colMax[static_cast<size_t>(col)];
+                float val = colAllZero[static_cast<size_t>(col)]
+                                ? 1.0f
+                                : (mAffinity[affBase + static_cast<size_t>(col)] / colMax[static_cast<size_t>(col)]);
                 outScores[rowBase + static_cast<size_t>(j)] = val;
                 sumClassified += val;
                 ++nClassified;
@@ -595,12 +600,12 @@ double saplingHeightWeight(double h, double hMax, const Expression *fitExpr)
     return std::clamp(fitExpr->calculate(h / hMax), 0.05, 1.0);
 }
 
-double canopyAttenuatedSpeciesScore(double rawScore, double relH, const Expression *canopyExpr)
+double canopyAttenuatedSpeciesScore(double rawScore, double relH, const Expression *canopyExpr, double speciesWeight)
 {
-    if (!canopyExpr)
-        return rawScore;
-    double alpha = std::clamp(canopyExpr->calculate(std::clamp(relH, 0.0, 1.5)), 0.0, 1.0);
-    return (1.0 - alpha) + alpha * rawScore;
+    double effAlpha = std::clamp(speciesWeight, 0.0, 1.0);
+    if (canopyExpr)
+        effAlpha *= std::clamp(canopyExpr->calculate(std::clamp(relH, 0.0, 1.5)), 0.0, 1.0);
+    return (1.0 - effAlpha) + effAlpha * rawScore;
 }
 
 double stockingWeight(double load, double density, double lMax)
@@ -615,9 +620,15 @@ double stockingWeight(double load, double density, double lMax)
     return wCap;
 }
 
-double reinekeLoad(double dbhCm, double reinekesR)
+double adultReinekeR(double lightResponseClass)
 {
-    return std::pow(std::max(dbhCm, 0.25) / 25.0, 1.605) / (reinekesR / 100.0);
+    const double lrc = std::clamp(lightResponseClass, 1.0, 5.0);
+    return 800.0 + 100.0 * (lrc - 1.0);
+}
+
+double reinekeLoad(double dbhCm, double adultR)
+{
+    return std::pow(std::max(dbhCm, 0.25) / 25.0, 1.605) / (std::max(adultR, 1.0) / 100.0);
 }
 
 double standTopHeight(std::vector<float> heights, double areaHa)

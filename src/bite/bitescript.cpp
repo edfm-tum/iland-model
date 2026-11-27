@@ -58,6 +58,7 @@ void BiteScript::setup(BiteEngine *biteengine)
     qRegisterMetaType<BiteAgent*>("BiteAgent*");
     // create this object
     QJSValue jsObj = engine->newQObject(this);
+    QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
     engine->globalObject().setProperty("Bite", jsObj);
 
     // createable objects: BiteAgent

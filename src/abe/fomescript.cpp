@@ -126,6 +126,7 @@ void FomeScript::setupScriptEnvironment()
 
     // the script object itself
     QJSValue script_value = ForestManagementEngine::scriptEngine()->newQObject(this);
+    QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
     ForestManagementEngine::scriptEngine()->globalObject().setProperty("fmengine", script_value);
 
     // default agent

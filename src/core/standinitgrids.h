@@ -158,14 +158,17 @@ double heightFitWeight(double h, double hMax, const Expression *fitExpr, bool &u
 /// Sapling height suitability weight (does not penalize understory saplings under tall canopies).
 double saplingHeightWeight(double h, double hMax, const Expression *fitExpr);
 
-/// Attenuate RS species score toward neutral 1.0 below the canopy using canopyExpr(relH).
-double canopyAttenuatedSpeciesScore(double rawScore, double relH, const Expression *canopyExpr);
+/// Attenuate RS species score toward neutral 1.0 below the canopy using canopyExpr(relH) * speciesWeight.
+double canopyAttenuatedSpeciesScore(double rawScore, double relH, const Expression *canopyExpr, double speciesWeight = 1.0);
 
 /// Local Reineke stocking weight for density in [-1, 1] and soft stocking cap lMax (0 = disabled).
 double stockingWeight(double load, double density, double lMax);
 
-/// Reineke relative stocking contribution of a single tree on one 10x10m (0.01 ha) cell.
-double reinekeLoad(double dbhCm, double reinekesR);
+/// Approximate adult maximum Reineke R (stems/ha at dg=25cm) scaled mildly by lightResponseClass (1..5 -> 800..1200).
+double adultReinekeR(double lightResponseClass);
+
+/// Reineke relative stocking contribution of a single tree on one 10x10m (0.01 ha) cell (adultR in stems/ha at dg=25cm).
+double reinekeLoad(double dbhCm, double adultR);
 
 /// Stand dominant height h_top estimated from the tallest k trees in the stand's tree list.
 double standTopHeight(std::vector<float> heights, double areaHa);

@@ -225,6 +225,7 @@ model.initialization.speciesGrid.enabled = boolean|false|Enable|If true, a 10m s
 model.initialization.speciesGrid.fileName = file|default system.path.init|File name|Categorical 10m raster (.tif or .asc) holding remote-sensing tree species class codes.|simple
 model.initialization.speciesGrid.mappingFileName = file|default system.path.init|Mapping file|CSV affinity matrix mapping iLand species (rows) to RS species classes (columns), including a 'code' row mapping columns to raster integer codes.|simple
 model.initialization.speciesGrid.canopyWeightFormula = function|polygon(x, 0.3,0, 0.7,1)|Canopy weight formula|Expression in [0..1] specifying how strongly the RS species map applies as a function of relative tree height (h / h_ref). Trees below the canopy receive attenuated species-map weights.|simple
+model.initialization.speciesGrid.weight = numeric|0.98|Species map weight|Weight (0..1] controlling how strongly the species map influences upper-canopy placement relative to height (mismatch floor = 1 - weight). Default 0.98 gives a 0.02 mismatch floor so height-matching cells still outweigh height fallbacks on matching species.|simple
 model.initialization.speciesGrid.normalizeOrphanClasses = boolean|true|Normalize orphan classes|If true, RS class columns whose exact species is absent from a stand's tree list are normalized to the best-matching species present in that stand to avoid artificial low-density gaps.|advanced
 
 gui.layout = group|Saplings|Global placement rules for sapling initialization (applied after initial LIF calculation)

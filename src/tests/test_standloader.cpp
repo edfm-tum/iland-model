@@ -33,6 +33,7 @@
 #include <tuple>
 #include <vector>
 
+#include "csvfile.h"
 #include "exception.h"
 #include "expression.h"
 #include "globalsettings.h"
@@ -237,6 +238,34 @@ void TestStandLoader::testSpeciesMappingAndOrphanNormalization()
     QVERIFY(std::abs(scores[2] - 0.05f) < 1e-5f); // acps on pine
     QVERIFY(std::abs(scores[3] - 0.80f) < 1e-5f); // acps on oak
 
+    // All-zero orphan class (birch=6 with 0 affinity for every stand species) normalizes to 1.0 when enabled
+    {
+        const QString csvZero = QStringLiteral(
+            "species;spruce;birch\n"
+            "code;1;6\n"
+            "piab;1.0;0.0\n"
+            "fasy;0.05;0.0\n"
+            "*conifer;0.4;0.0\n"
+            "*broadleaved;0.05;0.0\n"
+        );
+        InitSpeciesGrid sgZero;
+        sgZero.loadMappingFromContent(csvZero, speciesInfo, QStringLiteral("zero_orphan.csv"));
+        Grid<int> zeroCodeGrid(10.f, 2, 1);
+        zeroCodeGrid.valueAtIndex(0, 0) = 1;
+        zeroCodeGrid.valueAtIndex(1, 0) = 6;
+        sgZero.setupFromCodeGrid(zeroCodeGrid);
+        const QVector<QPoint> pxZ = {QPoint(0, 0), QPoint(1, 0)};
+        std::vector<float> zScores;
+        sgZero.computeStandScores(pxZ, {0, 1}, true, zScores);
+        QVERIFY(std::abs(zScores[0] - 1.0f) < 1e-5f);
+        QVERIFY(std::abs(zScores[1] - 1.0f) < 1e-5f); // piab on all-zero birch -> neutral 1.0
+        QVERIFY(std::abs(zScores[2] - 0.05f) < 1e-5f);
+        QVERIFY(std::abs(zScores[3] - 1.0f) < 1e-5f); // fasy on all-zero birch -> neutral 1.0
+        sgZero.computeStandScores(pxZ, {0, 1}, false, zScores);
+        QVERIFY(std::abs(zScores[1] - 0.0f) < 1e-5f);
+        QVERIFY(std::abs(zScores[3] - 0.0f) < 1e-5f);
+    }
+
     // Missing species without fallback must throw IException
     const QString incompleteCsv = QStringLiteral(
         "species;spruce\n"
@@ -280,7 +309,7 @@ void TestStandLoader::testHeightTailAndCanopyAttenuation()
     QVERIFY(!fb);
     QVERIFY(std::abs(wNoData - 1.0) < 1e-12);
 
-    // Canopy visibility attenuation
+    // Canopy visibility attenuation + speciesWeight scaling (mismatch floor = 1 - speciesWeight)
     Expression canopyExpr(QStringLiteral("polygon(x, 0.3,0, 0.7,1)"));
     canopyExpr.setStrict(false);
     canopyExpr.parse();
@@ -290,6 +319,22 @@ void TestStandLoader::testHeightTailAndCanopyAttenuation()
     QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.05, 0.9, &canopyExpr) - 0.05) < 1e-6);
     QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.05, 0.5, &canopyExpr) - 0.525) < 1e-4);
     QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.05, 0.2, &canopyExpr) - 1.0) < 1e-6);
+
+    QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.0, 0.9, &canopyExpr, 0.98) - 0.02) < 1e-6);
+    QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.0, 0.9, &canopyExpr, 0.5) - 0.5) < 1e-6);
+    QVERIFY(std::abs(StandInitMath::canopyAttenuatedSpeciesScore(0.0, 0.9, &canopyExpr, 0.0) - 1.0) < 1e-6);
+
+    // 33m beech on 32m spruce-mismatch pixel (good height, w=0.98 floor 0.02) must outweigh
+    // 33m beech on 12m exact-beech pixel (height fallback tail)
+    bool fbTall = false, fbShort = false;
+    double wTallMismatch = StandInitMath::heightFitWeight(33.0, 32.0, &fitExpr, fbTall)
+                           * StandInitMath::canopyAttenuatedSpeciesScore(0.0, 33.0 / 32.0, &canopyExpr, 0.98);
+    double wShortExact = StandInitMath::heightFitWeight(33.0, 12.0, &fitExpr, fbShort)
+                         * StandInitMath::canopyAttenuatedSpeciesScore(1.0, 33.0 / 12.0, &canopyExpr, 0.98);
+    QVERIFY(!fbTall);
+    QVERIFY(fbShort);
+    QVERIFY2(wTallMismatch > 100.0 * wShortExact,
+             qPrintable(QString("wTallMismatch=%1 wShortExact=%2").arg(wTallMismatch).arg(wShortExact)));
 
     // Robust standTopHeight (h_100) immune to abundant understory
     std::vector<float> h1ha;
@@ -305,9 +350,17 @@ void TestStandLoader::testHeightTailAndCanopyAttenuation()
 
 void TestStandLoader::testReinekeStockingAndSaplingHelpers()
 {
-    double lOne = StandInitMath::reinekeLoad(25.0, 1000.0);
-    // 1 tree of dbh=25cm on 0.01 ha when ReinekesR=1000/ha -> 1/10 = 0.1 load
+    QVERIFY(std::abs(StandInitMath::adultReinekeR(1.0) - 800.0) < 1e-9);
+    QVERIFY(std::abs(StandInitMath::adultReinekeR(3.0) - 1000.0) < 1e-9);
+    QVERIFY(std::abs(StandInitMath::adultReinekeR(5.0) - 1200.0) < 1e-9);
+    QVERIFY(std::abs(StandInitMath::adultReinekeR(0.0) - 800.0) < 1e-9);
+    QVERIFY(std::abs(StandInitMath::adultReinekeR(7.0) - 1200.0) < 1e-9);
+
+    double lOne = StandInitMath::reinekeLoad(25.0, StandInitMath::adultReinekeR(3.0));
+    // 1 tree of dbh=25cm on 0.01 ha when adultR=1000/ha -> 1/10 = 0.1 load
     QVERIFY(std::abs(lOne - 0.1) < 1e-9);
+    QVERIFY(StandInitMath::reinekeLoad(25.0, StandInitMath::adultReinekeR(1.0))
+            > StandInitMath::reinekeLoad(25.0, StandInitMath::adultReinekeR(5.0)));
 
     // Stocking weight: dispersed > 0 decreases monotonically; neutral = 1 up to lMax then decays
     QVERIFY(StandInitMath::stockingWeight(0.5, 0.8, 1.2) < StandInitMath::stockingWeight(0.1, 0.8, 1.2));
@@ -695,6 +748,27 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
             QVERIFY(sapsDirect1.size() > 1000);
             QCOMPARE(sapsDirect1.size(), sapsDirect4.size());
             QVERIFY(sapsDirect1 == sapsDirect4);
+
+            // Height-column validation in loadSaplingsLIF / computeStandSaplings:
+            // requires either 'height' alone or both 'height_from' and 'height_to'
+            StandLoader valLoader(m);
+            const QStringList invalidHeightCsvs = {
+                QStringLiteral("species;count\npiab;100\n"),
+                QStringLiteral("species;count;height_from\npiab;100;0.5\n"),
+                QStringLiteral("species;count;height_to\npiab;100;1.5\n"),
+                QStringLiteral("species;count;height;height_from;height_to\npiab;100;1.0;0.5;1.5\n")
+            };
+            for (const QString &csvStr : invalidHeightCsvs) {
+                CSVFile csv;
+                QVERIFY(csv.loadFromString(csvStr));
+                QVERIFY_THROWS_EXCEPTION(IException, valLoader.loadSaplingsLIF(1, csv, 0, 0));
+            }
+            {
+                clearSaplings();
+                CSVFile csvOk;
+                QVERIFY(csvOk.loadFromString(QStringLiteral("species;count;height;age\npiab;100;1.2;5\n")));
+                QVERIFY(valLoader.loadSaplingsLIF(1, csvOk, 0, 0) > 0);
+            }
         }
 
         std::sort(outTrees.begin(), outTrees.end());

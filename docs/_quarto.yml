@@ -206,6 +206,7 @@ website:
                 - wiki/simulation-extent.qmd
                 - wiki/initialization.qmd
                 - wiki/initialize-trees.qmd
+                - wiki/initialize-trees-remote-sensing.qmd
                 - wiki/spinup.qmd
                 - wiki/parameterization.qmd
                 - wiki/lightroom.qmd
