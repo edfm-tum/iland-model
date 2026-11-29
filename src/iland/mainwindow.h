@@ -260,6 +260,7 @@ private slots:
     void on_visSnags_clicked() { on_visFon_toggled(); }     // force repaint
     void on_visSpeciesColor_clicked() { on_visFon_toggled(); } // force repaint
     void on_drawTransparent_clicked() { on_visFon_toggled(); } // force repaint
+    void on_visDomHeightStem_toggled() { on_visFon_toggled(); } // force repaint
     void on_actionPerformance_triggered();
     void on_actionTest_triggered();
     void on_pbReloadQml_clicked();

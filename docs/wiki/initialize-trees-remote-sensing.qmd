@@ -34,7 +34,7 @@ Above $L_{\max}$, the overflow penalty $w_{\text{cap}} = \exp(-3 \cdot (L - L_{\
 
 A canopy height map supplies a continuous top-canopy height $h_{\max,j}$ (m) for each 10 m pixel across the landscape, typically generated from airborne LiDAR or stereo photogrammetry. Both GeoTIFF (`.tif`) and ESRI ASCII (`.asc`) rasters are supported, including `nan` / `NA` values written by tools such as R `terra::writeRaster`. Pixel centers are sampled in metric project coordinates at 10 m grid resolution; non-finite, negative, or NoData cells receive neutral height weight $w_H = 1.0$.
 
-Height suitability is evaluated from the ratio $x = h_{\text{bin}} / h_{\max,j}$ using the [expression engine](expression.qmd) formula configured in `model.initialization.heightGrid.fitFormula`. The default curve `polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)` rises linearly from 0 at ground level to 1.0 at 80% of pixel canopy height, maintains a plateau of 1.0 up to 110% (accounting for slight smoothing in remote-sensing CHMs), and tapers back to 0 at 125%. Because trees with `fitFormula(x) > 0` have weight $\min(\text{fitFormula}(x), 1.0)$, cohorts matching the pixel's top canopy layer are strongly favored while shorter cohorts remain eligible in sub-canopy strata.
+Height suitability is evaluated from the ratio $x = h_{\text{bin}} / h_{\max,j}$ using the [expression engine](expression.qmd) formula configured in `model.initialization.heightGrid.fitFormula`. The default curve `polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)` rises linearly from 0 at ground level to 1.0 at 80% of pixel canopy height, maintains a plateau of 1.0 up to 110% (accounting for slight smoothing in remote-sensing CHMs), drops to a soft upper shoulder of `0.10` at 125%, and tapers linearly to 0 at 175%. Keeping a gentle `0.10`–`0` shoulder between 125% and 175% prevents severe pixel crowding if a CHM systematically underestimates canopy height across a stand, while keeping height-matching pixels strongly prioritized over height-mismatched ones and avoiding dominance over species affinity mismatches (`weight = 0.98`, mismatch floor `0.02`). Because trees with `fitFormula(x) > 0` have weight $\min(\text{fitFormula}(x), 1.0)$, cohorts matching the pixel's top canopy layer are strongly favored while shorter cohorts remain eligible in sub-canopy strata.
 
 Instead of failing after a fixed number of random retries, the weighted algorithm assigns small smooth fallback weights whenever `fitFormula(x) <= 0` or a pixel is mapped as an open canopy gap ($h_{\max,j} = 0\text{ m}$). Canopy gaps receive a very small weight of $10^{-6}$, keeping gaps open unless a stand has virtually no stocked pixels, whereas heights exceeding the upper tolerance of `fitFormula` decay smoothly according to $10^{-3} \cdot \exp(-3 \cdot |x - 1|)$. Consequently, tall canopy trees only spill into lower height pixels when taller remote-sensing pixels are missing or exhausted, and gap pixels are respected automatically without hard failures. Note that `heightGrid.maxTries` is only used by the legacy pixel-locking path (`density > 1` without `speciesGrid`) and is ignored in weighted mode.
 
@@ -76,8 +76,9 @@ All keys below reside under `<model><initialization>` in the [project file](proj
 | `stockingCap` | numeric | `1.2` | Soft Reineke relative stocking cap per 10 m pixel above which excess stems smoothly spill into lower-stocked pixels; effective stand cap is $\max(\text{stockingCap}, 1.1 \cdot \bar{L})$ (`0` disables). |
 | `heightGrid.enabled` | boolean | `false` | Enables top-canopy height weighting using a 10 m canopy height raster. |
 | `heightGrid.fileName` | file | *(empty)* | Path (relative to `system.path.init`) to the 10 m GeoTIFF or ESRI ASCII height raster. |
-| `heightGrid.fitFormula` | expression | `polygon(x,0,0,0.8,1,1.1,1,1.25,0)` | Expression in `x = h / h_max` returning relative suitability in `[0..1]`. |
-| `heightGrid.maxTries` | integer | `10` | Maximum rejection tries in legacy `density > 1` pixel-locking mode (unused in weighted mode). |
+| `heightGrid.fitFormula` | expression | `polygon(x,0,0,0.8,1,1.1,1,1.25,0.10,1.75,0)` | Expression in `x = h / h_max` returning relative suitability in `[0..1]`. |
+| `heightGrid.maxTries` | integer | `10` | Maximum rejection tries when `heightGrid.legacyMode` is `true` or in legacy `density > 1` pixel-locking mode (unused in weighted mode). |
+| `heightGrid.legacyMode` | boolean | `false` | Uses the legacy basal-area-sorted rejection-sampling height-grid placement instead of the weighted height/stocking algorithm (ignored when `speciesGrid.enabled` is `true`). |
 | `speciesGrid.enabled` | boolean | `false` | Enables species weighting using a 10 m categorical species raster and CSV mapping matrix. |
 | `speciesGrid.fileName` | file | *(empty)* | Path (relative to `system.path.init`) to the 10 m categorical species raster (`.tif` or `.asc`). |
 | `speciesGrid.mappingFileName` | file | *(empty)* | Path (relative to `system.path.init`) to the CSV species-to-class affinity matrix. |
@@ -100,7 +101,7 @@ A minimal configuration enabling both canopy height and species maps alongside l
   <heightGrid>
     <enabled>true</enabled>
     <fileName>chm_10m.tif</fileName>
-    <fitFormula>polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)</fitFormula>
+    <fitFormula>polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)</fitFormula>
   </heightGrid>
   <speciesGrid>
     <enabled>true</enabled>

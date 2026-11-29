@@ -217,8 +217,9 @@ model.initialization.stockingCap = numeric|1.2|Stocking cap|Base Reineke relativ
 gui.layout = group|Height Grid|Constrain initalization with height data from remote sensing https://iland-model.org/initialize-trees#Using_LIDAR_based_maximum_tree_heights
 model.initialization.heightGrid.enabled = boolean|false|Enable|If true, the top height grid is used.|simple
 model.initialization.heightGrid.fileName = file|default system.path.init|File name|the GeoTIFF (.tif) or ESRI ASCII (.asc) file that holds the tree top heights (default path is system.path.init).|simple
-model.initialization.heightGrid.maxTries = numeric|10|Max. tries|Legacy maximum number of attempts to find a suitable cell for a tree (unused in weighted mode).|advanced
-model.initialization.heightGrid.fitFormula = string|polygon(x,0,0,0.8,1,1.1,1,1.25,0)|Fit formula|Equation that estimates the suitability of a target 10m cell based on the relative height of the tree compared to the top canopy height. default: polygon(x, 0,0, 0.8,1, 1.1, 1, 1.25,0).|simple
+model.initialization.heightGrid.maxTries = numeric|10|Max. tries|Legacy maximum number of attempts to find a suitable cell for a tree (used only when legacyMode is true or density > 1).|advanced
+model.initialization.heightGrid.legacyMode = boolean|false|Legacy mode|If true, use the legacy rejection-sampling height-grid placement instead of the weighted height/stocking algorithm (ignored when speciesGrid.enabled is true).|advanced
+model.initialization.heightGrid.fitFormula = string|polygon(x,0,0,0.8,1,1.1,1,1.25,0.10,1.75,0)|Fit formula|Equation that estimates the suitability of a target 10m cell based on the relative height of the tree compared to the top canopy height. default: polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0).|simple
 
 gui.layout = group|Species Grid|Constrain initialization with a 10m remote-sensing tree species map
 model.initialization.speciesGrid.enabled = boolean|false|Enable|If true, a 10m species grid and species affinity matrix are used during stand initialization.|simple

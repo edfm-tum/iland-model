@@ -88,8 +88,9 @@ struct SInitPixel
     double basal_area;          // accumulated basal area
     QPoint pixelOffset;         // location of the pixel (10m)
     ResourceUnit *resource_unit;// pointer to the resource unit the pixel belongs to
+    float h_max;                // predefined canopy height (m, <0 = NoData)
     bool locked;                // pixel is dedicated to a single species
-    SInitPixel() : basal_area(0.), resource_unit(nullptr), locked(false) {}
+    SInitPixel() : basal_area(0.), resource_unit(nullptr), h_max(-1.f), locked(false) {}
 };
 
 bool sortPairLessThan(const QPair<int, double> &s1, const QPair<int, double> &s2)
@@ -161,6 +162,7 @@ StandLoader::StandLoader(Model *model)
       mRandom(nullptr),
       mCurrentMap(nullptr),
       mHeightGridTries(10),
+      mHeightGridLegacyMode(false),
       mStockingCap(1.2),
       mNormalizeOrphanClasses(true),
       mSpeciesWeight(0.98),
@@ -186,7 +188,7 @@ void StandLoader::setInitHeightGrid(const MapGrid *height_grid)
         return;
     mInitHeightGrid = std::move(grid);
     if (!mHeightGridResponse) {
-        mHeightGridResponse = std::make_unique<Expression>(QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)"));
+        mHeightGridResponse = std::make_unique<Expression>(QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)"));
         prepareTreeExpressions();
     }
 }
@@ -194,7 +196,7 @@ void StandLoader::setInitHeightGrid(const MapGrid *height_grid)
 void StandLoader::setInitHeightGrid(std::unique_ptr<InitHeightGrid> height_grid, const QString &fitFormula)
 {
     mInitHeightGrid = std::move(height_grid);
-    QString exprStr = fitFormula.isEmpty() ? QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)") : fitFormula;
+    QString exprStr = fitFormula.isEmpty() ? QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)") : fitFormula;
     mHeightGridResponse = std::make_unique<Expression>(exprStr);
     prepareTreeExpressions();
 }
@@ -318,6 +320,7 @@ void StandLoader::processInit()
 
     bool height_grid_enabled = xml.valueBool("heightGrid.enabled", false);
     mHeightGridTries = xml.valueInt("heightGrid.maxTries", 10, false);
+    mHeightGridLegacyMode = xml.valueBool("heightGrid.legacyMode", false, false);
     mStockingCap = xml.valueDouble("stockingCap", 1.2, false);
     mSpeciesWeight = 0.98;
     mInitHeightGrid.reset();
@@ -336,7 +339,7 @@ void StandLoader::processInit()
         }
         mInitHeightGrid = std::move(height_grid);
 
-        QString expr = xml.value("heightGrid.fitFormula", "polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)");
+        QString expr = xml.value("heightGrid.fitFormula", "polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)");
         mHeightGridResponse = std::make_unique<Expression>(expr);
     }
 
@@ -363,6 +366,9 @@ void StandLoader::processInit()
         mNormalizeOrphanClasses = xml.valueBool("speciesGrid.normalizeOrphanClasses", true, false);
         mSpeciesWeight = std::clamp(xml.valueDouble("speciesGrid.weight", 0.98, false), 0.0, 1.0);
     }
+
+    if (mHeightGridLegacyMode && mInitSpeciesGrid)
+        qWarning() << "Stand-Initialization: heightGrid.legacyMode is ignored when speciesGrid.enabled is true.";
 
     prepareTreeExpressions();
 
@@ -469,7 +475,7 @@ void StandLoader::processInit()
             jobPtrs[i] = &jobs[i];
         }
 
-        const bool useWeighted = (mInitHeightGrid || mInitSpeciesGrid);
+        const bool useWeighted = (mInitSpeciesGrid != nullptr) || (mInitHeightGrid != nullptr && !mHeightGridLegacyMode);
         auto worker = [this, useWeighted](StandTreeJob *job) {
             try {
                 bool hasDensityGt1 = false;
@@ -1469,6 +1475,8 @@ void StandLoader::computeStandTreesLegacy(StandTreeJob &job) const
         SInitPixel p;
         p.pixelOffset = grid->grid().indexOf(i);
         p.resource_unit = mModel->ru(grid->grid().cellCenterPoint(p.pixelOffset));
+        if (mInitHeightGrid)
+            p.h_max = mInitHeightGrid->valueAtIndex(p.pixelOffset);
         if (p.resource_unit)
             pixel_list.append(p);
         else
@@ -1524,6 +1532,7 @@ void StandLoader::computeStandTreesLegacy(StandTreeJob &job) const
 
         const double rand_fraction = std::fabs(item.density);
         const int count = static_cast<int>(item.count * area_factor + 0.5);
+        const double init_max_height = item.dbh_to / 100. * item.hd;
         for (int i = 0; i < count; ++i) {
             int key = 0;
             bool found = false;
@@ -1539,10 +1548,23 @@ void StandLoader::computeStandTreesLegacy(StandTreeJob &job) const
                     rand_val = sampleUniform01(rng) * qMin(item.density / 100., 1.);
                 }
                 key = limit(static_cast<int>(pixel_list.count() * rand_val), 0, pixel_list.count() - 1);
-                found = true;
+                if (mInitHeightGrid && mHeightGridResponse) {
+                    const float hMax = pixel_list[key].h_max;
+                    double p_value = 0.0;
+                    if (hMax < 0.f)
+                        p_value = 1.0; // NoData: unconstrained
+                    else if (hMax > 0.f)
+                        p_value = mHeightGridResponse->calculate(init_max_height / static_cast<double>(hMax));
+                    if (sampleUniform01(rng) < p_value)
+                        found = true;
+                } else {
+                    found = true;
+                }
                 if (!last_locked_species && pixel_list[key].locked)
                     found = false;
             }
+            if (!found && mInitHeightGrid)
+                ++job.stats.heightFallbacks;
 
             double dbh = item.dbh_from + sampleUniform01(rng) * (item.dbh_to - item.dbh_from);
             double h = dbh / 100. * item.hd;
@@ -1655,7 +1677,7 @@ void StandLoader::executeiLandInitStand(int stand_id)
     jobs[0].items = &mInitItems;
     jobs[0].seed = StandInitMath::mixStandSeed(static_cast<uint32_t>(RandomGenerator::randInt()), stand_id);
 
-    const bool useWeighted = (mInitHeightGrid || mInitSpeciesGrid);
+    const bool useWeighted = (mInitSpeciesGrid != nullptr) || (mInitHeightGrid != nullptr && !mHeightGridLegacyMode);
     bool hasDensityGt1 = false;
     if (!mInitSpeciesGrid) {
         for (const InitFileItem &it : std::as_const(mInitItems)) {
@@ -1872,7 +1894,7 @@ void StandLoader::computeStandSaplings(SaplingStandJob &job) const
             sumCellW[static_cast<size_t>(j)] = sW;
 
             const double wSeed = mAdultSpeciesGrid.seedWeight(pixelOffsets[j], spIdx, mSaplingSeedWeight);
-            const double wH = mInitHeightGrid
+            const double wH = (mInitHeightGrid && !mHeightGridLegacyMode)
                                   ? StandInitMath::saplingHeightWeight(hMid, pixelHMax[static_cast<size_t>(j)], mHeightGridResponse.get())
                                   : 1.0;
             double wS = 1.0;

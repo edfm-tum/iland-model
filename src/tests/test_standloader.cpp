@@ -278,7 +278,7 @@ void TestStandLoader::testSpeciesMappingAndOrphanNormalization()
 
 void TestStandLoader::testHeightTailAndCanopyAttenuation()
 {
-    Expression fitExpr(QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)"));
+    Expression fitExpr(QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)"));
     fitExpr.setStrict(false);
     fitExpr.parse();
     fitExpr.linearize(0., 2.);
@@ -289,15 +289,20 @@ void TestStandLoader::testHeightTailAndCanopyAttenuation()
     QVERIFY(!fb);
     QVERIFY(std::abs(wExact - 1.0) < 1e-6);
 
-    // 50% above CHM (30m tree on 20m CHM -> rel = 1.5) triggers tail fallback
+    // 50% above CHM (30m tree on 20m CHM -> rel = 1.5) uses soft upper shoulder
     double w20 = StandInitMath::heightFitWeight(30.0, 20.0, &fitExpr, fb);
-    QVERIFY(fb);
-    QVERIFY(w20 > 0.0 && w20 < 0.01);
+    QVERIFY(!fb);
+    QVERIFY(std::abs(w20 - 0.05) < 1e-4);
 
-    // 10m CHM gets exponentially lower weight than 20m CHM
+    // Beyond 1.75x (30m tree on 15m CHM -> rel = 2.0) triggers tail fallback
+    double w15 = StandInitMath::heightFitWeight(30.0, 15.0, &fitExpr, fb);
+    QVERIFY(fb);
+    QVERIFY(w15 > 0.0 && w15 < 0.01);
+
+    // 10m CHM (rel = 3.0) gets exponentially lower weight than 15m CHM
     double w10 = StandInitMath::heightFitWeight(30.0, 10.0, &fitExpr, fb);
     QVERIFY(fb);
-    QVERIFY(w10 > 0.0 && w10 < w20 * 0.05);
+    QVERIFY(w10 > 0.0 && w10 < w15 * 0.05);
 
     // Open gap (hMax == 0) gets tiny gap floor; NoData (hMax < 0) stays 1.0
     double wGap = StandInitMath::heightFitWeight(30.0, 0.0, &fitExpr, fb);
@@ -504,7 +509,7 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
         baseXml = QString::fromUtf8(f.readAll());
     }
 
-    auto makeProjectXml = [&](const QString &name, bool multithreading, int threads, const QString &outDb) -> QString {
+    auto makeProjectXml = [&](const QString &name, bool multithreading, int threads, const QString &outDb, bool legacyHeightMode = false) -> QString {
         QString xml = baseXml;
         xml.replace(QStringLiteral("<home></home>"), QStringLiteral("<home>%1</home>").arg(tmpDir.path()));
         xml.replace(QStringLiteral("<database>database</database>"), QStringLiteral("<database>%1/database</database>").arg(fixtureDir));
@@ -536,11 +541,12 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
             "  <stockingCap>1.2</stockingCap>\n"
             "  <heightGrid>\n"
             "    <enabled>true</enabled>\n"
+            "    <legacyMode>%1</legacyMode>\n"
             "    <fileName>height_grid.asc</fileName>\n"
-            "    <fitFormula>polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)</fitFormula>\n"
+            "    <fitFormula>polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)</fitFormula>\n"
             "  </heightGrid>\n"
             "  <speciesGrid>\n"
-            "    <enabled>true</enabled>\n"
+            "    <enabled>%2</enabled>\n"
             "    <fileName>species_grid.asc</fileName>\n"
             "    <mappingFileName>species_mapping.csv</mappingFileName>\n"
             "    <canopyWeightFormula>polygon(x, 0.3,0, 0.7,1)</canopyWeightFormula>\n"
@@ -558,7 +564,8 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
             "    <otherAbovegroundFraction>0.2</otherAbovegroundFraction><woodDecompRate></woodDecompRate>\n"
             "  </snags>\n"
             "</initialization>"
-        );
+        ).arg(legacyHeightMode ? QStringLiteral("true") : QStringLiteral("false"),
+              legacyHeightMode ? QStringLiteral("false") : QStringLiteral("true"));
         int iStart = xml.indexOf(QStringLiteral("<initialization>"));
         int iEnd = xml.indexOf(QStringLiteral("</initialization>")) + QStringLiteral("</initialization>").length();
         if (iStart <= 0 || iEnd <= iStart)
@@ -730,7 +737,7 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
                 StandLoader directLoader(m);
                 auto hg = std::make_unique<InitHeightGrid>();
                 QVERIFY(hg->loadFromFile(tmpDir.filePath(QStringLiteral("height_grid.asc"))));
-                directLoader.setInitHeightGrid(std::move(hg), QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0)"));
+                directLoader.setInitHeightGrid(std::move(hg), QStringLiteral("polygon(x, 0,0, 0.8,1, 1.1,1, 1.25,0.10, 1.75,0)"));
                 auto sg = std::make_unique<InitSpeciesGrid>();
                 sg->loadMapping(tmpDir.filePath(QStringLiteral("species_mapping.csv")), m->speciesSet());
                 QVERIFY(sg->loadRaster(tmpDir.filePath(QStringLiteral("species_grid.asc"))));
@@ -769,6 +776,29 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
                 QVERIFY(csvOk.loadFromString(QStringLiteral("species;count;height;age\npiab;100;1.2;5\n")));
                 QVERIFY(valLoader.loadSaplingsLIF(1, csvOk, 0, 0) > 0);
             }
+
+            // Legacy / non-RS sapling path also honors maxRepresentedStems (10000 default vs 0 uncapped)
+            {
+                StandLoader legacySapLoader(m);
+                CSVFile csvSmall;
+                QVERIFY(csvSmall.loadFromString(QStringLiteral("species;count;height_from;height_to;age;age4m\nfasy;8000;0.20;0.35;0;12\n")));
+
+                std::vector<SapRecord> sapsCapped, sapsUncapped;
+                clearSaplings();
+                legacySapLoader.setSaplingOptions(QString(), 1.0, 10000.0);
+                QVERIFY(legacySapLoader.loadSaplingsLIF(2, csvSmall, 0, 0) > 0);
+                collectSaplings(sapsCapped);
+
+                clearSaplings();
+                legacySapLoader.setSaplingOptions(QString(), 1.0, 0.0);
+                QVERIFY(legacySapLoader.loadSaplingsLIF(2, csvSmall, 0, 0) > 0);
+                collectSaplings(sapsUncapped);
+
+                QVERIFY2(sapsCapped.size() > 300,
+                         qPrintable(QString("legacy capped cohorts=%1").arg(sapsCapped.size())));
+                QVERIFY2(!sapsUncapped.empty() && sapsUncapped.size() < sapsCapped.size() / 2,
+                         qPrintable(QString("legacy uncapped=%1 vs capped=%2").arg(sapsUncapped.size()).arg(sapsCapped.size())));
+            }
         }
 
         std::sort(outTrees.begin(), outTrees.end());
@@ -785,4 +815,38 @@ void TestStandLoader::testEndToEndAndParallelDeterminism()
     QVERIFY(trees1 == trees4);
     QVERIFY(saps1.size() > 1000);
     QVERIFY(saps4.size() > 1000);
+
+    // Verify heightGrid.legacyMode=true uses legacy rejection sampling respecting heightGrid constraints
+    const QString xmlLegacyH = makeProjectXml(QStringLiteral("proj_legacy_h.xml"), false, 1, QStringLiteral("out_legacy_h.sqlite"), true);
+    QVERIFY(!xmlLegacyH.isEmpty());
+    {
+        GlobalSettings::instance()->resetScriptEngine();
+        ModelController mc;
+        QVERIFY(mc.setFileName(xmlLegacyH));
+        mc.create();
+        QVERIFY2(!mc.hasError(), qPrintable(mc.lastError()));
+        QVERIFY(mc.model() != nullptr);
+
+        int totalLegacyTrees = 0;
+        int stand1TallTotal = 0;
+        int stand1TallCanopy = 0;
+        for (const ResourceUnit *ru : mc.model()->ruList()) {
+            for (const Tree &t : ru->constTrees()) {
+                ++totalLegacyTrees;
+                QPoint p10 = t.positionIndex() / cPxPerHeight;
+                int sid = mc.model()->standGrid()->grid().constValueAtIndex(p10);
+                int gy = static_cast<int>(t.position().y() / 10.0);
+                if (sid == 1 && t.height() > 20.0f) {
+                    ++stand1TallTotal;
+                    if (gy >= 3)
+                        ++stand1TallCanopy;
+                }
+            }
+        }
+        QCOMPARE(totalLegacyTrees, static_cast<int>(trees1.size()));
+        QVERIFY(stand1TallTotal > 100);
+        const double fracCanopy = static_cast<double>(stand1TallCanopy) / stand1TallTotal;
+        QVERIFY2(fracCanopy > 0.95, qPrintable(QString("legacyMode heightGrid Stand1 tall canopy frac=%1").arg(fracCanopy)));
+        mc.destroy();
+    }
 }

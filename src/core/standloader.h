@@ -57,6 +57,8 @@ public:
                             double speciesWeight = 0.98);
     /// configure sapling placement parameters (for programmatic/test setup)
     void setSaplingOptions(const QString &lightFormula, double seedSourceWeight, double maxRepresentedStems);
+    /// force legacy BA-sorted rejection sampling when heightGrid is enabled (ignored if speciesGrid is active)
+    void setHeightGridLegacyMode(bool legacy) { mHeightGridLegacyMode = legacy; }
 
     /// main function of stand initialization
     /// the function loads - depending on the XML project file - inits for a single resource unit, for polygons or a snapshot from a database.
@@ -190,6 +192,7 @@ private:
     AdultSpeciesGrid mAdultSpeciesGrid; ///< 10m adult species bitmask for sapling seed proximity
     QHash<int, float> mStandTopHeights; ///< per-stand dominant height from tree init
     int mHeightGridTries; ///< legacy maxTries kept for backward-compat path
+    bool mHeightGridLegacyMode;
     double mStockingCap;
     bool mNormalizeOrphanClasses;
     double mSpeciesWeight;

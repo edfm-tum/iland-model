@@ -168,21 +168,20 @@ When regeneration is disabled (*model.settings.regenerationEnabled*), then sapli
 ## Initialize saplings
 
 
-iLand simulates *saplings* (trees<4m height) using a cohort approach on a 2x2m resolution. This approach reduces the number of individual trees that need to be handled (per hectare, the maximum number of cohorts of a species is 2500, but the number of represented trees can be higher).
-The model provides a mechanism to initialize saplings from an input file. The input file is specified with the key *world.initialization.saplingFile*. The sapling input file is a text file with the following columns:
+iLand simulates *saplings* (trees<4m height) using a cohort approach on a 2x2m resolution. This approach reduces the number of individual trees that need to be handled (per hectare, the maximum number of cohorts of a species is 2500, while the number of represented trees can be higher).
+The model provides a mechanism to initialize saplings from an input file. The input file is specified with the XML key *model.initialization.saplingFile*. The sapling input file is a text file with the following columns:
 
 
 | **Column** | **Required** | **Description** |
 | --- | --- | --- |
 | stand_id | yes | the ID of the stand polygon |
 | species | yes | the alphanumeric key of the species (e.g. 'piab') |
-| count | yes | the number of represented trees per ha that should be occupied. Note that the number of cohorts is smaller (since each cell represents multiple individuals, see ((sapling growth and competition), see below for details). |
+| count | yes | target number of represented stems per ha (`model.initialization.saplings.maxRepresentedStems` caps per-cell stems during placement; see below). |
 | height | (yes) | height of the sapling cohorts in m. Specify either *height* or *height_from* AND *height_to*. |
 | height_from | (yes) | for each pixel, the height (in m) is randomly selected between *height_from* and *height_to*. See also "height". |
 | age | no | specifies the age (in years) of the cohort. If not specified, a linear relationship between age and height is used to estimate age (see *age4m*). |
 | age4m | no | specify the age of the cohort at the height of 4m. The actual age is calculated by assuming a linear relationship between age and height (min: 0.05m, max: 4m). If no age is specified, a *age4m* of 10 years is assumed. |
-| min_lif | no | this specifies a minimum value for the LIF (light influence field, see [competition for light](competition-for-light.qmd), 0: no light available at the ground, 1: full exposure, no shading). If provided, only pixels with a LIF value above that threshold are used for initializing saplings. (If there are not enough pixels in the stand that meet that criterion, the *count* brightest pixels are used). |
+| min_lif | no | this specifies a minimum value for the LIF (light influence field, see [competition for light](competition-for-light.qmd), 0: no light available at the ground, 1: full exposure, no shading). If provided, cells with LIF above that threshold receive stronger placement weight. |
 
-Note, that currently iLand only supports initializing saplings when the standgrid mode is used.
-The algorithm adds cohorts on random positions of the stand (potentially limited to cells with enough light) and stops when either the number of represented trees is reached, or when the number of misses (failed attempts, e.g. because a cohort of the species is already on the position) reaches the number of target trees.
+Note that initializing saplings from a file requires `standgrid` or `map` mode with an enabled stand grid. For each row in the sapling file, `count` specifies a target stem density per hectare, which iLand translates into 2x2m cohorts using each species' Reineke represented-stem-number relationship (see [sapling growth and competition](sapling-growth-and-competition.qmd)). Because Reineke stem numbers grow very large for small seedlings, using uncapped values can satisfy a high target `count` with only a small number of cohorts. To keep spatial regeneration cover realistic, `model.initialization.saplings.maxRepresentedStems` caps how many represented stems each placed cohort contributes toward `count` at `10000` stems/ha (4 stems per 2x2m cell) by default across both standard (non-remote-sensing) and remote-sensing-guided initializations; setting `maxRepresentedStems` to `0` disables this cap and reproduces the legacy uncapped Reineke cohort counts. Sapling placement also supports species light-response weighting (`model.initialization.saplings.lightFormula`) and adult seed-source proximity (`model.initialization.saplings.seedSourceWeight`), as documented on [Using canopy height and species maps](initialize-trees-remote-sensing.qmd), while leaving `lightFormula` empty with `seedSourceWeight = 1.0` falls back to uniform (or `min_lif`-filtered) placement.
 
