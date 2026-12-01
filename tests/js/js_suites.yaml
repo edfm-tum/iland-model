@@ -83,3 +83,56 @@ tests:
             COALESCE(SUM(CASE WHEN standid = 5 THEN volumeFinal ELSE 0 END), 0) AS s5_final
           FROM abeStandRemoval
         expect: "row['s1_final'] == 0 and row['s2_final'] > 0 and row['s4_final'] == 0 and row['s5_final'] == 0"
+
+  - id: js_standgrid_custom_map
+    description: "Globals.useSpecialMapForOutputs() with custom Map including stand_id=0 and stand_id=10 in standgrid output."
+    project: ../fixtures/bgd_mini/project.xml
+    years: 2
+    script: test_standgrid_custom_map.js
+    params:
+      output.standgrid.enabled: true
+      output.standgrid.condition: "year > 0"
+      output.landscape.enabled: true
+    assertions:
+      - name: custom_map_has_stand0_and_stand10_without_negatives
+        query: |
+          SELECT
+            COUNT(DISTINCT stand_id) AS n_stands,
+            MIN(stand_id) AS min_id,
+            MAX(stand_id) AS max_id,
+            SUM(CASE WHEN year = 0 THEN 1 ELSE 0 END) AS y0_rows,
+            SUM(CASE WHEN year = 2 AND stand_id = 0 THEN 1 ELSE 0 END) AS s0_y2_rows,
+            SUM(CASE WHEN year = 2 AND stand_id = 10 THEN 1 ELSE 0 END) AS s10_y2_rows,
+            MAX(CASE WHEN stand_id = 0 THEN area_ha END) AS s0_area,
+            MAX(CASE WHEN stand_id = 10 THEN area_ha END) AS s10_area
+          FROM standgrid
+        expect: >-
+          row['n_stands'] == 2
+          and row['min_id'] == 0 and row['max_id'] == 10
+          and row['y0_rows'] == 0
+          and row['s0_y2_rows'] > 0 and row['s10_y2_rows'] > 0
+          and abs(row['s0_area'] - 4.0) < 1e-6
+          and abs(row['s10_area'] - 4.0) < 1e-6
+
+      - name: custom_map_conserves_landscape_totals_y2
+        query: |
+          SELECT
+            s.species,
+            ABS(s.sum_n - l.count_ha * l.area) AS diff_n,
+            ABS(s.sum_vol - l.volume_m3 * l.area) AS diff_vol,
+            ABS(s.sum_ba - l.basal_area_m2 * l.area) AS diff_ba
+          FROM (
+            SELECT
+              species,
+              SUM(count_ha * area_ha) AS sum_n,
+              SUM(volume_m3 * area_ha) AS sum_vol,
+              SUM(basal_area_m2 * area_ha) AS sum_ba
+            FROM standgrid
+            WHERE year = 2
+            GROUP BY species
+          ) s
+          JOIN landscape l
+            ON l.year = 2 AND l.species = s.species
+        expect: >-
+          n >= 4
+          and all(r['diff_n'] < 1e-4 and r['diff_vol'] < 1e-4 and r['diff_ba'] < 1e-4 for r in rows)

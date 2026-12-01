@@ -30,6 +30,7 @@
 // tree outputs
 #include "treeout.h"
 #include "standout.h"
+#include "standgridout.h"
 #include "landscapeout.h"
 #include "standdeadout.h"
 #include "managementout.h"
@@ -59,6 +60,7 @@ OutputManager::OutputManager()
     mOutputs.append(new TreeRemovedOut);
     mOutputs.append(new DeadTreeOut);
     mOutputs.append(new StandOut);
+    mOutputs.append(new StandGridOut);
     mOutputs.append(new LandscapeOut);
     mOutputs.append(new LandscapeRemovedOut);
     mOutputs.append(new DynamicStandOut);

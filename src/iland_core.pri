@@ -186,6 +186,7 @@ SOURCES += \
     $$PWD/output/snapshot.cpp \
     $$PWD/output/soilinputout.cpp \
     $$PWD/output/standdeadout.cpp \
+    $$PWD/output/standgridout.cpp \
     $$PWD/output/standout.cpp \
     $$PWD/output/svdindicatorout.cpp \
     $$PWD/output/svdout.cpp \
@@ -314,6 +315,7 @@ HEADERS += \
     $$PWD/output/snapshot.h \
     $$PWD/output/soilinputout.h \
     $$PWD/output/standdeadout.h \
+    $$PWD/output/standgridout.h \
     $$PWD/output/standout.h \
     $$PWD/output/svdindicatorout.h \
     $$PWD/output/svdout.h \

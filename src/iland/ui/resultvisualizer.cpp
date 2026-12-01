@@ -412,6 +412,15 @@ void ResultVisualizerWidget::buildUi()
         cb->setMinimumContentsLength(10);
         cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     };
+    auto configureSearchableCombo = [](QComboBox *cb) {
+        cb->setEditable(true);
+        cb->setInsertPolicy(QComboBox::NoInsert);
+        auto *completer = new QCompleter(cb->model(), cb);
+        completer->setFilterMode(Qt::MatchContains);
+        completer->setCaseSensitivity(Qt::CaseInsensitive);
+        completer->setCompletionMode(QCompleter::PopupCompletion);
+        cb->setCompleter(completer);
+    };
 
     int row = 0;
     mMetricLabel = new QLabel(QStringLiteral("Metric:"), mOptionsGroup);
@@ -429,19 +438,14 @@ void ResultVisualizerWidget::buildUi()
     mRuLabel = new QLabel(QStringLiteral("RU:"), mOptionsGroup);
     mRuCombo = new QComboBox(mOptionsGroup);
     configureOptionCombo(mRuCombo);
-    mRuCombo->setEditable(true);
-    mRuCombo->setInsertPolicy(QComboBox::NoInsert);
-    auto *ruCompleter = new QCompleter(mRuCombo->model(), mRuCombo);
-    ruCompleter->setFilterMode(Qt::MatchContains);
-    ruCompleter->setCaseSensitivity(Qt::CaseInsensitive);
-    ruCompleter->setCompletionMode(QCompleter::PopupCompletion);
-    mRuCombo->setCompleter(ruCompleter);
+    configureSearchableCombo(mRuCombo);
     optGrid->addWidget(mRuLabel, row, 0);
     optGrid->addWidget(mRuCombo, row++, 1);
 
     mSecondaryLabel = new QLabel(QStringLiteral("Filter:"), mOptionsGroup);
     mSecondaryCombo = new QComboBox(mOptionsGroup);
     configureOptionCombo(mSecondaryCombo);
+    configureSearchableCombo(mSecondaryCombo);
     optGrid->addWidget(mSecondaryLabel, row, 0);
     optGrid->addWidget(mSecondaryCombo, row++, 1);
 
@@ -593,6 +597,8 @@ void ResultVisualizerWidget::buildUi()
     if (mRuCombo->lineEdit())
         connect(mRuCombo->lineEdit(), &QLineEdit::editingFinished, this, &ResultVisualizerWidget::onControlValueChanged);
     connect(mSecondaryCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ResultVisualizerWidget::onControlValueChanged);
+    if (mSecondaryCombo->lineEdit())
+        connect(mSecondaryCombo->lineEdit(), &QLineEdit::editingFinished, this, &ResultVisualizerWidget::onControlValueChanged);
     connect(mPercentCheck, &QCheckBox::toggled, this, &ResultVisualizerWidget::onControlValueChanged);
 
     connect(mYearSlider, &QSlider::valueChanged, this, &ResultVisualizerWidget::onSpatialYearSliderChanged);
@@ -1087,9 +1093,15 @@ void ResultVisualizerWidget::configureControlsForSpec(const VizSpec *spec)
         for (const VizFilterOption &opt : opts)
             mSecondaryCombo->addItem(opt.label, opt.value);
         if (!opts.isEmpty()) {
-            QString cap = mSecondaryFilterCol;
-            cap[0] = cap[0].toUpper();
-            mSecondaryLabel->setText(cap + QLatin1Char(':'));
+            mSecondaryCombo->setCurrentIndex(0);
+            if (mSecondaryFilterCol == QLatin1String("stand_id")) {
+                mSecondaryLabel->setText(QStringLiteral("Stand:"));
+            } else {
+                QString cap = mSecondaryFilterCol;
+                cap.replace(QLatin1Char('_'), QLatin1Char(' '));
+                cap[0] = cap[0].toUpper();
+                mSecondaryLabel->setText(cap + QLatin1Char(':'));
+            }
             showSecondary = true;
         }
     }
@@ -1494,8 +1506,38 @@ void ResultVisualizerWidget::renderChart(const VizSpec &spec)
     if (mSpeciesCombo->isVisible() && mSpeciesCombo->currentData().isValid())
         filters.insert(QStringLiteral("species"), mSpeciesCombo->currentData());
 
-    if (mSecondaryCombo->isVisible() && !mSecondaryFilterCol.isEmpty() && mSecondaryCombo->currentData().isValid())
-        filters.insert(mSecondaryFilterCol, mSecondaryCombo->currentData());
+    if (mSecondaryCombo->isVisible() && !mSecondaryFilterCol.isEmpty()) {
+        QVariant secVal;
+        const int curIdx = mSecondaryCombo->currentIndex();
+        const QString rawText = mSecondaryCombo->currentText();
+        const QString curText = rawText.trimmed();
+        if (curIdx >= 0 && mSecondaryCombo->itemText(curIdx) == rawText) {
+            secVal = mSecondaryCombo->itemData(curIdx);
+        } else if (!curText.isEmpty()) {
+            const int textIdx = mSecondaryCombo->findText(curText, Qt::MatchFixedString);
+            if (textIdx >= 0) {
+                QSignalBlocker blocker(mSecondaryCombo);
+                mSecondaryCombo->setCurrentIndex(textIdx);
+                secVal = mSecondaryCombo->itemData(textIdx);
+            } else {
+                bool ok = false;
+                const int typedInt = curText.toInt(&ok);
+                const QVariant lookupVal = ok ? QVariant(typedInt) : QVariant(curText);
+                const int dataIdx = mSecondaryCombo->findData(lookupVal);
+                if (dataIdx >= 0) {
+                    QSignalBlocker blocker(mSecondaryCombo);
+                    mSecondaryCombo->setCurrentIndex(dataIdx);
+                    secVal = mSecondaryCombo->itemData(dataIdx);
+                } else if (ok) {
+                    secVal = QVariant(typedInt);
+                }
+            }
+        }
+        if (!secVal.isValid() && curIdx >= 0)
+            secVal = mSecondaryCombo->itemData(curIdx);
+        if (secVal.isValid())
+            filters.insert(mSecondaryFilterCol, secVal);
+    }
 
     const int metricIdx = mMetricCombo->currentData().isValid() ? mMetricCombo->currentData().toInt() : 0;
     const bool normPct = mPercentCheck->isVisible() && mPercentCheck->isChecked();

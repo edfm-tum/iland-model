@@ -817,6 +817,7 @@ void Model::beforeRun()
     GlobalSettings::instance()->setCurrentYear(0); // set clock to "0" (for outputs with initial state)
 
     GlobalSettings::instance()->outputManager()->execute("stand"); // year=0
+    GlobalSettings::instance()->outputManager()->execute("standgrid"); // year=0
     GlobalSettings::instance()->outputManager()->execute("landscape"); // year=0
     GlobalSettings::instance()->outputManager()->execute("sapling"); // year=0
     GlobalSettings::instance()->outputManager()->execute("saplingdetail"); // year=0
@@ -994,6 +995,7 @@ void Model::runYear()
     om->execute("treeremoved"); // single removed tree output
     om->execute("deadtree"); // single dead tree output
     om->execute("stand"); //resource unit level x species
+    om->execute("standgrid"); // stand polygon level x species
     om->execute("landscape"); //landscape x species
     om->execute("landscape_removed"); //removed trees on landscape x species
     om->execute("sapling"); // sapling layer per RU x species

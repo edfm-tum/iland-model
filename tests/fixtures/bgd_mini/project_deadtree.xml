@@ -306,6 +306,12 @@
             <rufilter>1</rufilter>
             <byRU />
         </stand>
+        <standgrid>
+            <enabled>false</enabled>
+            <condition />
+            <filter />
+            <mapFileName />
+        </standgrid>
         <standdead>
             <enabled>true</enabled>
         </standdead>
