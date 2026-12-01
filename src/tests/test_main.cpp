@@ -26,6 +26,7 @@
 #include "test_core_entities.h"
 #include "test_data_stats.h"
 #include "test_expression.h"
+#include "test_flow.h"
 #include "test_grid.h"
 #include "test_random_stamps.h"
 #include "test_script_engine.h"
@@ -47,6 +48,7 @@ int main(int argc, char *argv[])
     GlobalSettings::instance()->resetScriptEngine();
 
     TestExpression testExpression;
+    TestFlow testFlow;
     TestGrid testGrid;
     TestXmlHelper testXmlHelper;
     TestDataStats testDataStats;
@@ -56,6 +58,7 @@ int main(int argc, char *argv[])
 
     const QVector<SuiteEntry> suites = {
         {"TestExpression",   &testExpression},
+        {"TestFlow",         &testFlow},
         {"TestGrid",         &testGrid},
         {"TestXmlHelper",    &testXmlHelper},
         {"TestDataStats",    &testDataStats},

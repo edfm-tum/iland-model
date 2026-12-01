@@ -4,6 +4,7 @@
 #include "globalsettings.h"
 #include "model.h"
 #include "scriptgrid.h"
+#include <cmath>
 
 FlowScript::FlowScript(QObject *)
 {
@@ -125,7 +126,11 @@ void FlowScript::setCustomLandscape(ScriptGrid *grid)
         Grid<float> dem_float;
         dem_float.setup(grid->grid()->metricRect(), grid->grid()->cellsize());
         for (int i = 0; i < dem_float.count(); ++i) {
-            dem_float[i] = float((*grid->grid())[i]);
+            double val = (*grid->grid())[i];
+            if (grid->grid()->isNull(val) || !std::isfinite(val))
+                dem_float[i] = Grid<float>::nullValue();
+            else
+                dem_float[i] = float(val);
         }
 
         mModule->mFlow.setup(&dem_float, mModule->mFSI);

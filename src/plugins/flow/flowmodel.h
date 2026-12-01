@@ -2,6 +2,7 @@
 #define FLOWMODEL_H
 
 #include <mutex>
+#include <vector>
 #include "grid.h"
 
 /**
@@ -27,9 +28,10 @@ struct FlowParameters {
     /// Prevents non-physical velocity build-up in extremely long/steep channels.
     float max_z_delta = 100.0f;
 
-    /// Toggle to skip starting/release cells that have already been traversed by a previous downhill path.
-    /// Default is true (reproducing FlowPy reference behavior).
-    bool skip_traversed_cells = true;
+    /// Toggle preview mode: skip starting/release cells that have already been traversed
+    /// by a previous downhill path for faster previews (note: additive outputs such as
+    /// count and energySum are invalid when enabled). Default is false.
+    bool preview_mode = false;
 
     // --- Forest Friction Parameters ---
 
@@ -107,7 +109,7 @@ public:
 
 private:
     /// Run simulation path for a single starting cell (thread-safe execution)
-    void runSingleStartCell(int startIdx);
+    void runSingleStartCell(int startIdx, std::vector<double> &energySumAcc);
 
     /// Parameters of the simulation
     FlowParameters mParams;

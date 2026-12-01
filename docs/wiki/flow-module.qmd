@@ -27,9 +27,9 @@ The flow module uses a grid-based kinematic model of block movement with Coulomb
     -   **Forest Friction**: Increases the baseline friction angle ($\alpha$) in forested areas. The effect is linearly reduced as flow velocity increases, up to a cutoff velocity (`noFrictionEffectVelocity`).
     -   **Forest Detrainment**: Flux is dynamically absorbed/deposited by forest structures, linearly reduced up to a cutoff velocity (`noDetrainmentEffectVelocity`).
 *   **Starting/Release Cells Processing**: Starting cells are sorted by elevation in descending order and executed sequentially. 
-    *   If `skipTraversedCells` is `true`, any starting cell that has already been traversed by a path originating from a higher altitude cell (energy height $Z_\delta > 0$) is skipped. This reproduces the FlowPy reference behavior (assuming lower release zones are incorporated into the downhill flow).
-    *   If `skipTraversedCells` is `false`, all starting cells are executed, representing independent triggers (worst-case scenario envelope).
-*   **Uphill Back-tracking**: When a flow path hits a cell designated as critical infrastructure ($>0$), the module performs a single-pass linear-time topological backward propagation along the ancestors of that path. The upslope cells contributing to the hazard exposure are mapped in the `backCalc` output grid with the maximum priority of the infrastructure they threaten.
+    *   If `previewMode` is `true`, any starting cell that has already been traversed by a path originating from a higher altitude cell (energy height $Z_\delta > 0$) is skipped for a faster preview. Note that additive outputs (`count`, `energySum`) are invalid in preview mode.
+    *   If `previewMode` is `false` (default), all starting cells are executed independently (matching `com4FlowPy`).
+*   **Uphill Back-tracking**: When a flow path hits a cell designated as critical infrastructure ($>0$), the module performs a single-pass topological backward propagation along the coordinate-merged directed graph of visited cells within that path (matching `com4FlowPy`). All upslope cells contributing to the hazard exposure are mapped in the `backCalc` output grid with the maximum priority of the infrastructure they threaten.
 
 ---
 
@@ -51,7 +51,7 @@ The behavior of the flow module is configured in the XML [project file](project-
 | exp | double | Divergence exponent controlling lateral flow spread. Higher values force flow along steepest descent (channelized), lower values spread. |
 | fluxThreshold | double | Minimum routing flux threshold. Below this value, flow propagation stops on that path. Default is 0.0003. |
 | maxZDelta | double | Maximum kinetic energy height $Z_\delta$ (meters) to prevent non-physical velocity build-up. |
-| skipTraversedCells | boolean | Toggle to skip starting/release cells that have already been traversed by a previous downhill path (default is `true` to reproduce Python FlowPy reference behavior). |
+| previewMode | boolean | Toggle to skip starting/release cells that have already been traversed by a previous downhill path for faster previews (default is `false`; note that additive outputs like `count` and `energySum` are invalid when enabled). |
 
 **process-specific parameters (under modules.flow.avalanche, modules.flow.rockfall, etc.)**
 

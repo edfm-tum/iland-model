@@ -5,7 +5,10 @@
 #include "mapgrid.h"
 #include <QtConcurrent/QtConcurrent>
 #include <cmath>
+#include <cstdint>
 #include <algorithm>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #ifndef M_PI
@@ -15,16 +18,26 @@
 namespace {
 struct SimCell {
     int index;
-    float flux;
-    float z_delta;
-    float altitude;
+    double flux;
+    double z_delta;
+    double altitude;
     int parents[8];
     int parent_count;
-    float min_distance;
-    float max_gamma;
-    float sl_gamma;
-    int back_calc_val;
+    double min_distance;
+    double max_gamma;
+    double sl_gamma;
     bool is_start;
+};
+
+struct UniqueNode {
+    int grid_idx;
+    int rev_parents[8];
+    uint8_t rev_parent_count;
+    int back_calc_val;
+    double max_z_delta;
+    double max_flux;
+    double max_fp_gamma;
+    double max_sl_gamma;
 };
 }
 
@@ -50,23 +63,37 @@ bool FlowModel::setup(const Grid<float> *DEM, Grid<float> &FSI)
     mFlux.initialize(0.f);
     mEnergySum.initialize(0.f);
     mFpTravelAngle.initialize(0.f);
-    mSlTravelAngle.initialize(90.f);
+    mSlTravelAngle.initialize(0.f);
     mInfra.initialize(0);
     mBackCalc.initialize(0);
     mCount.initialize(0);
 
-    // copy elevation from DEM grid, but make sure the size matches exactly
-    for (auto *p = mDEM.begin(); p != mDEM.end(); ++p) {
-        auto pt = mDEM.cellCenterPoint(p);
-        if (DEM->coordValid(pt))
-            *p = DEM->constValueAt(pt);
-        else
-            *p = 0.;
+    // copy elevation from DEM grid, ensuring exact match or nullValue out of bounds
+    if (DEM) {
+        if (DEM->count() == mDEM.count() && DEM->metricRect() == mDEM.metricRect()) {
+            mDEM.copy(*DEM);
+        } else {
+            for (auto *p = mDEM.begin(); p != mDEM.end(); ++p) {
+                auto pt = mDEM.cellCenterPoint(p);
+                if (DEM->coordValid(pt))
+                    *p = DEM->constValueAt(pt);
+                else
+                    *p = Grid<float>::nullValue();
+            }
+        }
+    } else {
+        mDEM.initialize(Grid<float>::nullValue());
     }
-    // copy stockable area
-    const auto &hg = GlobalSettings::instance()->model()->heightGrid();
-    for (int i=0;i<hg->count();++i) {
-        mStockable[i] =  (*hg)[i].isValid() ? 1 : 0;
+
+    // copy stockable area safely (skip if custom landscape differs from model heightGrid)
+    mStockable.initialize(0);
+    if (GlobalSettings::instance()->model() && GlobalSettings::instance()->model()->heightGrid()) {
+        const auto &hg = GlobalSettings::instance()->model()->heightGrid();
+        if (hg->count() == mStockable.count() && hg->metricRect() == mStockable.metricRect()) {
+            for (int i = 0; i < hg->count(); ++i) {
+                mStockable[i] = (*hg)[i].isValid() ? 1 : 0;
+            }
+        }
     }
 
     qDebug() << "*** Setup of Flow module  ***";
@@ -172,22 +199,36 @@ bool FlowModel::run(const QString &type, int experimentId)
     mFlux.initialize(0.f);
     mEnergySum.initialize(0.f);
     mFpTravelAngle.initialize(0.f);
-    mSlTravelAngle.initialize(90.f);
+    mSlTravelAngle.initialize(0.f);
     mBackCalc.initialize(0);
     mCount.initialize(0);
 
-    // Run simulations concurrently using ThreadRunner (respects global settings)
-    GlobalSettings::instance()->model()->threadExec().run([this](int startIdx) {
-        // Skip traversed start cells (already reached by previous flow paths) if enabled
-        if (mParams.skip_traversed_cells) {
+    std::vector<double> energySumAcc(mDEM.count(), 0.0);
+
+    auto runStart = [this, &energySumAcc](int startIdx) {
+        // Preview mode: skip start cells already reached by a previous downhill path
+        if (mParams.preview_mode) {
             std::lock_guard<std::mutex> lock(mOutputMutex);
             if (mEnergy[startIdx] > 0.0f) {
                 return;
             }
         }
 
-        runSingleStartCell(startIdx);
-    }, mStartIndices);
+        runSingleStartCell(startIdx, energySumAcc);
+    };
+
+    // Run simulations concurrently using ThreadRunner (respects global settings), or sequentially standalone
+    if (GlobalSettings::instance()->model()) {
+        GlobalSettings::instance()->model()->threadExec().run(runStart, mStartIndices);
+    } else {
+        for (int startIdx : mStartIndices) {
+            runStart(startIdx);
+        }
+    }
+
+    for (int i = 0; i < mEnergySum.count(); ++i) {
+        mEnergySum[i] = static_cast<float>(energySumAcc[i]);
+    }
 
     double time_ms = t.elapsed();
     double px_per_s = mStartIndices.size() / (time_ms > 0 ? time_ms : 1) * 1000.;
@@ -195,162 +236,222 @@ bool FlowModel::run(const QString &type, int experimentId)
     return true;
 }
 
-void FlowModel::runSingleStartCell(int startIdx)
+void FlowModel::runSingleStartCell(int startIdx, std::vector<double> &energySumAcc)
 {
     int sizeX = mDEM.sizeX();
-    float cellsize = mDEM.cellsize();
+    int sizeY = mDEM.sizeY();
+    double cellsize = static_cast<double>(mDEM.cellsize());
+
+    auto isDemValid = [this](float elev) -> bool {
+        return !mDEM.isNull(elev) && std::isfinite(elev) && elev > -9999.0f;
+    };
+
+    auto isNeighborhoodValid = [this, sizeX, sizeY, &isDemValid](int cellIdx, int *ng_indices, double *ng_elevations) -> bool {
+        int cx = cellIdx % sizeX;
+        int cy = cellIdx / sizeX;
+        if (cx <= 0 || cx >= sizeX - 1 || cy <= 0 || cy >= sizeY - 1) {
+            return false;
+        }
+        int count = 0;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                int n_idx = (cy + dy) * sizeX + (cx + dx);
+                float elev = mDEM[n_idx];
+                if (!isDemValid(elev)) {
+                    return false;
+                }
+                if (ng_indices) ng_indices[count] = n_idx;
+                if (ng_elevations) ng_elevations[count] = static_cast<double>(elev);
+                count++;
+            }
+        }
+        return true;
+    };
+
+    if (!isNeighborhoodValid(startIdx, nullptr, nullptr)) {
+        return;
+    }
 
     std::vector<SimCell> cell_list;
     cell_list.reserve(500);
 
-    // thread_local index map avoids re-allocating memory in concurrent loops
+    std::vector<UniqueNode> unique_nodes;
+    unique_nodes.reserve(256);
+
+    // thread_local index maps avoid re-allocating memory in concurrent loops
     thread_local static std::vector<int> cell_list_index_map;
+    thread_local static std::vector<int> grid_to_node;
     if (cell_list_index_map.size() != (size_t)mDEM.count()) {
         cell_list_index_map.assign(mDEM.count(), -1);
     }
+    if (grid_to_node.size() != (size_t)mDEM.count()) {
+        grid_to_node.assign(mDEM.count(), -1);
+    }
+
+    auto getOrCreateNode = [this, &unique_nodes](int gridIdx) -> int {
+        int nid = grid_to_node[gridIdx];
+        if (nid >= 0) {
+            return nid;
+        }
+        nid = static_cast<int>(unique_nodes.size());
+        UniqueNode node;
+        node.grid_idx = gridIdx;
+        node.rev_parent_count = 0;
+        node.back_calc_val = std::max(0, mInfra[gridIdx]);
+        node.max_z_delta = 0.0;
+        node.max_flux = 0.0;
+        node.max_fp_gamma = 0.0;
+        node.max_sl_gamma = 0.0;
+        unique_nodes.push_back(node);
+        grid_to_node[gridIdx] = nid;
+        return nid;
+    };
+
+    auto addRevEdge = [&unique_nodes](int childNode, int parentNode) {
+        UniqueNode &un = unique_nodes[childNode];
+        for (uint8_t p = 0; p < un.rev_parent_count; ++p) {
+            if (un.rev_parents[p] == parentNode) {
+                return;
+            }
+        }
+        if (un.rev_parent_count < 8) {
+            un.rev_parents[un.rev_parent_count++] = parentNode;
+        }
+    };
 
     // Create and add the initial cell
     SimCell start_cell;
     start_cell.index = startIdx;
-    start_cell.flux = 1.0f;
-    start_cell.z_delta = 0.0f;
-    start_cell.altitude = mDEM[startIdx];
+    start_cell.flux = 1.0;
+    start_cell.z_delta = 0.0;
+    start_cell.altitude = static_cast<double>(mDEM[startIdx]);
     start_cell.parent_count = 0;
-    start_cell.min_distance = 0.0f;
-    start_cell.max_gamma = 0.0f;
-    start_cell.sl_gamma = 90.0f;
-    start_cell.back_calc_val = 0;
+    start_cell.min_distance = 0.0;
+    start_cell.max_gamma = 0.0;
+    start_cell.sl_gamma = 0.0;
     start_cell.is_start = true;
 
     cell_list.push_back(start_cell);
     cell_list_index_map[startIdx] = 0;
+    getOrCreateNode(startIdx);
+
+    const double sqrt2 = std::sqrt(2.0);
+    const double ds[9] = { sqrt2, 1.0, sqrt2,
+                           1.0,   0.0, 1.0,
+                           sqrt2, 1.0, sqrt2 };
+    const double ds_beta[9] = { sqrt2, 1.0, sqrt2,
+                                1.0,   1.0, 1.0,
+                                sqrt2, 1.0, sqrt2 };
+    constexpr double kG = 9.81;
+    const double rad_per_deg = M_PI / 180.0;
+    const double deg_per_rad = 180.0 / M_PI;
+    const double start_alt = start_cell.altitude;
+    const int start_x = startIdx % sizeX;
+    const int start_y = startIdx / sizeX;
 
     size_t idx = 0;
     while (idx < cell_list.size()) {
-        SimCell& cell = cell_list[idx];
+        int cell_grid_idx = cell_list[idx].index;
+        int cell_node = grid_to_node[cell_grid_idx];
 
-        QPoint pos = mDEM.indexOf(cell.index);
-
-        // Moore Neighborhood valid check
-        bool ng_valid = true;
         int ng_indices[9];
-        float ng_elevations[9];
-        int ng_count = 0;
-
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                int nx = pos.x() + dx;
-                int ny = pos.y() + dy;
-                if (!mDEM.isIndexValid(nx, ny)) {
-                    ng_valid = false;
-                    break;
-                }
-                int n_idx = mDEM.index(nx, ny);
-                float elev = mDEM[n_idx];
-                if (mDEM.isNull(elev)) {
-                    ng_valid = false;
-                    break;
-                }
-                ng_indices[ng_count] = n_idx;
-                ng_elevations[ng_count] = elev;
-                ng_count++;
-            }
-            if (!ng_valid) break;
-        }
-
-        if (!ng_valid) {
+        double ng_elevations[9];
+        if (!isNeighborhoodValid(cell_grid_idx, ng_indices, ng_elevations)) {
             idx++;
             continue;
         }
 
         // Calculate travel angles if not start cell
-        if (!cell.is_start && cell.parent_count > 0) {
-            float min_dist = std::numeric_limits<float>::max();
-            float start_alt = cell_list[0].altitude;
-            for (int p = 0; p < cell.parent_count; ++p) {
-                const SimCell& parent = cell_list[cell.parents[p]];
-                int dx = std::abs((parent.index % sizeX) - (cell.index % sizeX));
-                int dy = std::abs((parent.index / sizeX) - (cell.index / sizeX));
-                float d = std::sqrt(dx*dx + dy*dy) * cellsize + parent.min_distance;
+        if (!cell_list[idx].is_start && cell_list[idx].parent_count > 0) {
+            double min_dist = std::numeric_limits<double>::max();
+            const int cx = cell_grid_idx % sizeX;
+            const int cy = cell_grid_idx / sizeX;
+            for (int p = 0; p < cell_list[idx].parent_count; ++p) {
+                const SimCell &parent = cell_list[cell_list[idx].parents[p]];
+                double dx = static_cast<double>(std::abs((parent.index % sizeX) - cx));
+                double dy = static_cast<double>(std::abs((parent.index / sizeX) - cy));
+                double d = std::sqrt(dx * dx + dy * dy) * cellsize + parent.min_distance;
                 if (d < min_dist) {
                     min_dist = d;
                 }
             }
-            cell.min_distance = min_dist;
-            float dh = start_alt - cell.altitude;
-            cell.max_gamma = (min_dist > 0.0f) ? (std::atan(dh / min_dist) * 180.0f / M_PI) : 0.0f;
+            cell_list[idx].min_distance = min_dist;
+            double dh = start_alt - cell_list[idx].altitude;
+            cell_list[idx].max_gamma = (min_dist > 0.0) ? (std::atan(dh / min_dist) * deg_per_rad) : 0.0;
 
             // Straight-line travel angle
-            const SimCell& start_c = cell_list[0];
-            int dx_sl = std::abs((start_c.index % sizeX) - (cell.index % sizeX));
-            int dy_sl = std::abs((start_c.index / sizeX) - (cell.index / sizeX));
-            float ds_sl = std::sqrt(dx_sl*dx_sl + dy_sl*dy_sl) * cellsize;
-            cell.sl_gamma = (ds_sl > 0.0f) ? (std::atan(dh / ds_sl) * 180.0f / M_PI) : 90.0f;
+            double dx_sl = static_cast<double>(std::abs(start_x - cx));
+            double dy_sl = static_cast<double>(std::abs(start_y - cy));
+            double ds_sl = std::sqrt(dx_sl * dx_sl + dy_sl * dy_sl) * cellsize;
+            cell_list[idx].sl_gamma = (ds_sl > 0.0) ? (std::atan(dh / ds_sl) * deg_per_rad) : 0.0;
         }
+
+        const bool cell_is_start = cell_list[idx].is_start;
+        const double cell_z_delta = cell_list[idx].z_delta;
 
         // 1. calc_z_delta()
-        float z_delta_ng[9];
-        float altitude = ng_elevations[4]; // focal cell
-        float forest = mFSI ? (*mFSI)[cell.index] : 0.0f;
-        float alpha_calc = mParams.alpha;
+        double z_delta_ng[9];
+        double altitude = ng_elevations[4]; // focal cell
+        double forest = mFSI ? static_cast<double>((*mFSI)[cell_grid_idx]) : 0.0;
+        double alpha_calc = static_cast<double>(mParams.alpha);
 
-        if (mParams.forest_friction_enabled && forest > 0.0f) {
-            float no_friction_effect_zdelta = (mParams.no_friction_effect_v * mParams.no_friction_effect_v) / (2.0f * 9.8f);
-            if (cell.z_delta < no_friction_effect_zdelta) {
-                float rest = mParams.max_added_friction_forest * forest;
-                float slope = - (rest - mParams.min_added_friction_forest) / no_friction_effect_zdelta;
-                float friction = slope * cell.z_delta + rest;
-                if (friction < mParams.min_added_friction_forest) {
-                    friction = mParams.min_added_friction_forest;
+        if (!cell_is_start && mParams.forest_friction_enabled && forest > 0.0) {
+            double v_fr = static_cast<double>(mParams.no_friction_effect_v);
+            double no_friction_effect_zdelta = (v_fr * v_fr) / (2.0 * kG);
+            if (no_friction_effect_zdelta > 0.0 && cell_z_delta < no_friction_effect_zdelta) {
+                double rest = static_cast<double>(mParams.max_added_friction_forest) * forest;
+                double min_fr = static_cast<double>(mParams.min_added_friction_forest);
+                double slope = -(rest - min_fr) / no_friction_effect_zdelta;
+                double friction = slope * cell_z_delta + rest;
+                if (friction < min_fr) {
+                    friction = min_fr;
                 }
-                alpha_calc += std::max(0.0f, friction);
+                alpha_calc += std::max(0.0, friction);
             } else {
-                alpha_calc += mParams.min_added_friction_forest;
+                alpha_calc += static_cast<double>(mParams.min_added_friction_forest);
             }
         }
-        float tan_alpha = std::tan(alpha_calc * M_PI / 180.0f);
-
-        const float ds[9] = { 1.41421356f, 1.0f, 1.41421356f,
-                              1.0f,         0.0f, 1.0f,
-                              1.41421356f, 1.0f, 1.41421356f };
+        double tan_alpha = std::tan(alpha_calc * rad_per_deg);
 
         for (int i = 0; i < 9; ++i) {
-            float z_gamma = altitude - ng_elevations[i];
-            float z_alpha = ds[i] * cellsize * tan_alpha;
-            float val = cell.z_delta + z_gamma - z_alpha;
-            if (val < 0.0f) val = 0.0f;
-            if (val > mParams.max_z_delta) val = mParams.max_z_delta;
+            double z_gamma = altitude - ng_elevations[i];
+            double z_alpha = ds[i] * cellsize * tan_alpha;
+            double val = cell_z_delta + z_gamma - z_alpha;
+            if (val < 0.0) val = 0.0;
+            if (val > static_cast<double>(mParams.max_z_delta)) val = static_cast<double>(mParams.max_z_delta);
             z_delta_ng[i] = val;
         }
 
         // 2. calc_persistence()
-        float persistence[9] = {0.0f};
+        double persistence[9] = {0.0};
         bool no_flow[9] = {true, true, true,
                            true, true, true,
                            true, true, true};
         no_flow[4] = false; // no flow to self
 
-        if (cell.is_start || cell.parent_count == 0) {
+        if (cell_is_start || cell_list[idx].parent_count == 0) {
             for (int i = 0; i < 9; ++i) {
-                persistence[i] = 1.0f;
+                persistence[i] = 1.0;
             }
         } else {
             bool parent_is_start = false;
-            for (int p = 0; p < cell.parent_count; ++p) {
-                if (cell_list[cell.parents[p]].is_start) {
+            for (int p = 0; p < cell_list[idx].parent_count; ++p) {
+                if (cell_list[cell_list[idx].parents[p]].is_start) {
                     parent_is_start = true;
                     break;
                 }
             }
             if (parent_is_start) {
                 for (int i = 0; i < 9; ++i) {
-                    persistence[i] = 1.0f;
+                    persistence[i] = 1.0;
                 }
             } else {
-                for (int p = 0; p < cell.parent_count; ++p) {
-                    const SimCell& parent = cell_list[cell.parents[p]];
-                    int dx = (parent.index % sizeX) - (cell.index % sizeX);
-                    int dy = (parent.index / sizeX) - (cell.index / sizeX);
+                const int cx = cell_grid_idx % sizeX;
+                const int cy = cell_grid_idx / sizeX;
+                for (int p = 0; p < cell_list[idx].parent_count; ++p) {
+                    const SimCell &parent = cell_list[cell_list[idx].parents[p]];
+                    int dx = (parent.index % sizeX) - cx;
+                    int dy = (parent.index / sizeX) - cy;
 
                     int p_row = dy + 1;
                     int p_col = dx + 1;
@@ -358,40 +459,40 @@ void FlowModel::runSingleStartCell(int startIdx)
                         no_flow[p_row * 3 + p_col] = false;
                     }
 
-                    float maxweight = parent.z_delta;
+                    double maxweight = parent.z_delta;
 
                     if (dx == -1 && dy == -1) {
                         persistence[8] += maxweight; // NE
-                        persistence[7] += 0.707f * maxweight; // N
-                        persistence[5] += 0.707f * maxweight; // E
+                        persistence[7] += 0.707 * maxweight; // N
+                        persistence[5] += 0.707 * maxweight; // E
                     } else if (dx == -1 && dy == 0) {
                         persistence[5] += maxweight; // E
-                        persistence[8] += 0.707f * maxweight; // NE
-                        persistence[2] += 0.707f * maxweight; // SE
+                        persistence[8] += 0.707 * maxweight; // NE
+                        persistence[2] += 0.707 * maxweight; // SE
                     } else if (dx == -1 && dy == 1) {
                         persistence[2] += maxweight; // SE
-                        persistence[1] += 0.707f * maxweight; // S
-                        persistence[5] += 0.707f * maxweight; // E
+                        persistence[1] += 0.707 * maxweight; // S
+                        persistence[5] += 0.707 * maxweight; // E
                     } else if (dx == 0 && dy == -1) {
                         persistence[7] += maxweight; // N
-                        persistence[6] += 0.707f * maxweight; // NW
-                        persistence[8] += 0.707f * maxweight; // NE
+                        persistence[6] += 0.707 * maxweight; // NW
+                        persistence[8] += 0.707 * maxweight; // NE
                     } else if (dx == 0 && dy == 1) {
                         persistence[1] += maxweight; // S
-                        persistence[0] += 0.707f * maxweight; // SW
-                        persistence[2] += 0.707f * maxweight; // SE
+                        persistence[0] += 0.707 * maxweight; // SW
+                        persistence[2] += 0.707 * maxweight; // SE
                     } else if (dx == 1 && dy == -1) {
                         persistence[6] += maxweight; // NW
-                        persistence[3] += 0.707f * maxweight; // W
-                        persistence[7] += 0.707f * maxweight; // N
+                        persistence[3] += 0.707 * maxweight; // W
+                        persistence[7] += 0.707 * maxweight; // N
                     } else if (dx == 1 && dy == 0) {
                         persistence[3] += maxweight; // W
-                        persistence[0] += 0.707f * maxweight; // SW
-                        persistence[6] += 0.707f * maxweight; // NW
+                        persistence[0] += 0.707 * maxweight; // SW
+                        persistence[6] += 0.707 * maxweight; // NW
                     } else if (dx == 1 && dy == 1) {
                         persistence[0] += maxweight; // SW
-                        persistence[1] += 0.707f * maxweight; // S
-                        persistence[3] += 0.707f * maxweight; // W
+                        persistence[1] += 0.707 * maxweight; // S
+                        persistence[3] += 0.707 * maxweight; // W
                     }
                 }
             }
@@ -399,134 +500,151 @@ void FlowModel::runSingleStartCell(int startIdx)
 
         for (int i = 0; i < 9; ++i) {
             if (!no_flow[i]) {
-                persistence[i] = 0.0f;
+                persistence[i] = 0.0;
             }
         }
 
         // 3. calc_tanbeta()
-        float tan_beta[9] = {0.0f};
-        float sum_tan_beta = 0.0f;
-        const float ds_beta[9] = { 1.41421356f, 1.0f, 1.41421356f,
-                                   1.0f,         1.0f, 1.0f,
-                                   1.41421356f, 1.0f, 1.41421356f };
+        double tan_beta[9] = {0.0};
+        double sum_tan_beta = 0.0;
 
         for (int i = 0; i < 9; ++i) {
             if (i == 4) continue;
-            if (z_delta_ng[i] <= 0.0f) continue;
-            if (persistence[i] <= 0.0f) continue;
+            if (z_delta_ng[i] <= 0.0) continue;
+            if (persistence[i] <= 0.0) continue;
 
-            float slope_angle = std::atan((altitude - ng_elevations[i]) / (ds_beta[i] * cellsize));
-            float beta = slope_angle + M_PI / 2.0f;
-            tan_beta[i] = std::tan(beta / 2.0f);
+            double slope_angle = std::atan((altitude - ng_elevations[i]) / (ds_beta[i] * cellsize));
+            double beta = slope_angle + M_PI / 2.0;
+            tan_beta[i] = std::tan(beta / 2.0);
             sum_tan_beta += tan_beta[i];
         }
 
         // 4. calc_distribution()
-        float r_t[9] = {0.0f};
-        if (sum_tan_beta > 0.0f) {
-            float sum_rt_exp = 0.0f;
-            float rt_exp[9] = {0.0f};
+        double r_t[9] = {0.0};
+        if (sum_tan_beta > 0.0) {
+            double sum_rt_exp = 0.0;
+            double rt_exp[9] = {0.0};
+            double exp_param = static_cast<double>(mParams.exp);
             for (int i = 0; i < 9; ++i) {
-                if (tan_beta[i] > 0.0f) {
-                    rt_exp[i] = std::pow(tan_beta[i], mParams.exp);
+                if (tan_beta[i] > 0.0) {
+                    rt_exp[i] = std::pow(tan_beta[i], exp_param);
                     sum_rt_exp += rt_exp[i];
                 }
             }
-            if (sum_rt_exp > 0.0f) {
+            if (sum_rt_exp > 0.0) {
                 for (int i = 0; i < 9; ++i) {
                     r_t[i] = rt_exp[i] / sum_rt_exp;
                 }
             }
         }
 
-        // Detrainment
-        float detrainment = 0.0f;
-        if (mParams.forest_detrainment_enabled && forest > 0.0f) {
-            float no_detrainment_effect_zdelta = (mParams.no_detrainment_effect_v * mParams.no_detrainment_effect_v) / (2.0f * 9.8f);
-            float rest = mParams.max_added_detrainment_forest * forest;
-            float slope = - (rest - mParams.min_added_detrainment_forest) / no_detrainment_effect_zdelta;
-            detrainment = slope * cell.z_delta + rest;
-            if (detrainment < mParams.min_added_detrainment_forest) {
-                detrainment = mParams.min_added_detrainment_forest;
+        // Detrainment (applied only on non-start forested cells when enabled)
+        double active_flux = cell_list[idx].flux;
+        if (!cell_is_start && mParams.forest_detrainment_enabled && forest > 0.0) {
+            double v_de = static_cast<double>(mParams.no_detrainment_effect_v);
+            double no_detrain_zdelta = (v_de * v_de) / (2.0 * kG);
+            double min_de = static_cast<double>(mParams.min_added_detrainment_forest);
+            double detrainment = 0.0;
+            if (no_detrain_zdelta > 0.0 && cell_z_delta < no_detrain_zdelta) {
+                double rest = static_cast<double>(mParams.max_added_detrainment_forest) * forest;
+                double slope = -(rest - min_de) / no_detrain_zdelta;
+                detrainment = slope * cell_z_delta + rest;
+                if (detrainment < min_de) {
+                    detrainment = min_de;
+                }
+                detrainment = std::max(0.0, detrainment);
+            } else {
+                detrainment = std::max(0.0, min_de);
             }
-            detrainment = std::max(0.0f, detrainment);
+            active_flux = std::max(static_cast<double>(mParams.flux_threshold), active_flux - detrainment);
+            cell_list[idx].flux = active_flux;
         }
 
-        float active_flux = std::max(0.0003f, cell.flux - detrainment);
+        // Record per-path maxima for this pixel before pushing targets
+        {
+            UniqueNode &un = unique_nodes[cell_node];
+            un.max_z_delta = std::max(un.max_z_delta, cell_z_delta);
+            un.max_flux = std::max(un.max_flux, active_flux);
+            un.max_fp_gamma = std::max(un.max_fp_gamma, cell_list[idx].max_gamma);
+            un.max_sl_gamma = std::max(un.max_sl_gamma, cell_list[idx].sl_gamma);
+        }
 
-        float dist[9] = {0.0f};
-        float sum_pers_rt = 0.0f;
+        double dist[9] = {0.0};
+        double sum_pers_rt = 0.0;
         for (int i = 0; i < 9; ++i) {
             sum_pers_rt += persistence[i] * r_t[i];
         }
 
-        if (sum_pers_rt > 0.0f) {
+        if (sum_pers_rt > 0.0) {
             for (int i = 0; i < 9; ++i) {
                 dist[i] = (persistence[i] * r_t[i]) / sum_pers_rt * active_flux;
             }
         }
 
-        // Apply threshold and corrected flux conservation (using count_alive)
-        float threshold = mParams.flux_threshold;
+        // Apply threshold and corrected flux conservation (matching com4FlowPy >= threshold)
+        double threshold = static_cast<double>(mParams.flux_threshold);
         int count_alive = 0;
-        float mass_to_distribute = 0.0f;
+        double mass_to_distribute = 0.0;
         for (int i = 0; i < 9; ++i) {
-            if (dist[i] > threshold) {
+            if (dist[i] >= threshold) {
                 count_alive++;
-            } else if (dist[i] > 0.0f) {
+            } else if (dist[i] > 0.0) {
                 mass_to_distribute += dist[i];
             }
         }
 
-        if (mass_to_distribute > 0.0f && count_alive > 0) {
-            float extra = mass_to_distribute / count_alive;
+        if (mass_to_distribute > 0.0 && count_alive > 0) {
+            double extra = mass_to_distribute / count_alive;
             for (int i = 0; i < 9; ++i) {
-                if (dist[i] > threshold) {
+                if (dist[i] >= threshold) {
                     dist[i] += extra;
                 } else {
-                    dist[i] = 0.0f;
+                    dist[i] = 0.0;
                 }
             }
         }
 
-        float sum_dist = 0.0f;
+        double sum_dist = 0.0;
         for (int i = 0; i < 9; ++i) sum_dist += dist[i];
-        if (sum_dist < active_flux && count_alive > 0) {
-            float extra = (active_flux - sum_dist) / count_alive;
+        if (sum_dist != active_flux && count_alive > 0) {
+            double extra = (active_flux - sum_dist) / count_alive;
             for (int i = 0; i < 9; ++i) {
-                if (dist[i] > threshold) {
+                if (dist[i] >= threshold) {
                     dist[i] += extra;
                 }
             }
         }
-
-
 
         // Generate target cells
         struct TargetNeighbor {
             int index;
-            float dist;
-            float z_delta;
-            float elevation;
+            double dist;
+            double z_delta;
+            double elevation;
         };
 
         std::vector<TargetNeighbor> targets;
+        targets.reserve(8);
         for (int i = 0; i < 9; ++i) {
             if (i == 4) continue;
-            if (dist[i] > threshold) {
+            if (dist[i] >= threshold) {
                 targets.push_back({ng_indices[i], dist[i], z_delta_ng[i], ng_elevations[i]});
             }
         }
 
-        // Sort targets by z_delta ascending to match Python zip sorted
-        std::sort(targets.begin(), targets.end(), [](const TargetNeighbor& a, const TargetNeighbor& b) {
-            return a.z_delta < b.z_delta;
+        // Sort targets deterministically ascending by (z_delta, dist, row, col)
+        std::sort(targets.begin(), targets.end(), [sizeX](const TargetNeighbor &a, const TargetNeighbor &b) {
+            if (a.z_delta != b.z_delta) return a.z_delta < b.z_delta;
+            if (a.dist != b.dist) return a.dist < b.dist;
+            int ay = a.index / sizeX, by = b.index / sizeX;
+            if (ay != by) return ay < by;
+            return (a.index % sizeX) < (b.index % sizeX);
         });
 
-        for (const auto& target : targets) {
+        for (const auto &target : targets) {
             int pos = cell_list_index_map[target.index];
             if (pos >= (int)idx) {
-                SimCell& target_cell = cell_list[pos];
+                SimCell &target_cell = cell_list[pos];
                 target_cell.flux += target.dist;
                 bool parent_exists = false;
                 for (int p = 0; p < target_cell.parent_count; ++p) {
@@ -541,7 +659,15 @@ void FlowModel::runSingleStartCell(int startIdx)
                 if (target.z_delta > target_cell.z_delta) {
                     target_cell.z_delta = target.z_delta;
                 }
+                int child_node = grid_to_node[target.index];
+                addRevEdge(child_node, cell_node);
             } else {
+                if (!isNeighborhoodValid(target.index, nullptr, nullptr)) {
+                    continue;
+                }
+                int child_node = getOrCreateNode(target.index);
+                addRevEdge(child_node, cell_node);
+
                 SimCell new_cell;
                 new_cell.index = target.index;
                 new_cell.flux = target.dist;
@@ -549,51 +675,78 @@ void FlowModel::runSingleStartCell(int startIdx)
                 new_cell.altitude = target.elevation;
                 new_cell.parents[0] = (int)idx;
                 new_cell.parent_count = 1;
-                new_cell.min_distance = 0.0f;
-                new_cell.max_gamma = 0.0f;
-                new_cell.sl_gamma = 90.0f;
-                new_cell.back_calc_val = 0;
+                new_cell.min_distance = 0.0;
+                new_cell.max_gamma = 0.0;
+                new_cell.sl_gamma = 0.0;
                 new_cell.is_start = false;
 
                 cell_list.push_back(new_cell);
-                cell_list_index_map[target.index] = cell_list.size() - 1;
+                cell_list_index_map[target.index] = static_cast<int>(cell_list.size()) - 1;
             }
         }
 
         idx++;
     }
 
-    // Back-calculation single-pass backward propagation
-    for (int i = (int)cell_list.size() - 1; i >= 0; --i) {
-        SimCell& cell = cell_list[i];
-        int infra_val = mInfra[cell.index];
-        if (infra_val > 0) {
-            cell.back_calc_val = std::max(cell.back_calc_val, infra_val);
+    // Back-calculation on coordinate-merged directed graph (matching com4FlowPy)
+    std::vector<std::pair<int, int>> infra_seeds;
+    for (int ni = 0; ni < static_cast<int>(unique_nodes.size()); ++ni) {
+        if (unique_nodes[ni].back_calc_val > 0) {
+            infra_seeds.push_back({unique_nodes[ni].back_calc_val, ni});
         }
-        if (cell.back_calc_val > 0) {
-            int val = cell.back_calc_val;
-            for (int p = 0; p < cell.parent_count; ++p) {
-                int parent_pos = cell.parents[p];
-                cell_list[parent_pos].back_calc_val = std::max(cell_list[parent_pos].back_calc_val, val);
+    }
+    if (!infra_seeds.empty()) {
+        std::sort(infra_seeds.begin(), infra_seeds.end(), [](const auto &a, const auto &b) {
+            return a.first > b.first;
+        });
+        std::vector<int> visit_gen(unique_nodes.size(), 0);
+        std::vector<int> dfs_stack;
+        dfs_stack.reserve(unique_nodes.size());
+        int gen = 0;
+        for (const auto &seed : infra_seeds) {
+            int val = seed.first;
+            int start_node = seed.second;
+            if (unique_nodes[start_node].back_calc_val > val) {
+                continue;
+            }
+            gen++;
+            dfs_stack.clear();
+            dfs_stack.push_back(start_node);
+            while (!dfs_stack.empty()) {
+                int u = dfs_stack.back();
+                dfs_stack.pop_back();
+                if (visit_gen[u] == gen) {
+                    continue;
+                }
+                if (u != start_node && unique_nodes[u].back_calc_val >= val) {
+                    continue;
+                }
+                unique_nodes[u].back_calc_val = std::max(unique_nodes[u].back_calc_val, val);
+                visit_gen[u] = gen;
+                const UniqueNode &un = unique_nodes[u];
+                for (uint8_t p = 0; p < un.rev_parent_count; ++p) {
+                    dfs_stack.push_back(un.rev_parents[p]);
+                }
             }
         }
     }
 
-    // Reset thread-local index lookup map for visited cells
-    for (const auto& cell : cell_list) {
-        cell_list_index_map[cell.index] = -1;
+    // Reset thread-local index lookup maps for visited pixels
+    for (const auto &node : unique_nodes) {
+        cell_list_index_map[node.grid_idx] = -1;
+        grid_to_node[node.grid_idx] = -1;
     }
 
-    // Write-back reduction phase under output lock
+    // Write-back reduction phase under output lock (once per unique pixel per start cell)
     std::lock_guard<std::mutex> lock(mOutputMutex);
-    for (const auto& cell : cell_list) {
-        int idx = cell.index;
-        mEnergy[idx] = std::max(mEnergy[idx], cell.z_delta);
-        mFlux[idx] = std::max(mFlux[idx], cell.flux);
-        mCount[idx]++;
-        mEnergySum[idx] += cell.z_delta;
-        mFpTravelAngle[idx] = std::max(mFpTravelAngle[idx], cell.max_gamma);
-        mSlTravelAngle[idx] = std::max(mSlTravelAngle[idx], cell.sl_gamma);
-        mBackCalc[idx] = std::max(mBackCalc[idx], cell.back_calc_val);
+    for (const auto &node : unique_nodes) {
+        int gidx = node.grid_idx;
+        mEnergy[gidx] = std::max(mEnergy[gidx], static_cast<float>(node.max_z_delta));
+        mFlux[gidx] = std::max(mFlux[gidx], static_cast<float>(node.max_flux));
+        mCount[gidx]++;
+        energySumAcc[gidx] += node.max_z_delta;
+        mFpTravelAngle[gidx] = std::max(mFpTravelAngle[gidx], static_cast<float>(node.max_fp_gamma));
+        mSlTravelAngle[gidx] = std::max(mSlTravelAngle[gidx], static_cast<float>(node.max_sl_gamma));
+        mBackCalc[gidx] = std::max(mBackCalc[gidx], node.back_calc_val);
     }
 }

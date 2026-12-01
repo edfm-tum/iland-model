@@ -153,6 +153,9 @@ Anthropogenic climate change has the potential to impact a variety of natural pr
 ## Europe
 
 
+[**Le Berre, S., Thom, D., Seidl, R., & Remy, C. (2026).**](https://doi.org/10.1111/1365-2745.70439) Identifying future climate refugia in central European mountain forests. Journal of Ecology, 114(9), e70439. https://doi.org/10.1111/1365-2745.70439
+
+
 [**Şimon, D.-C., Albrich, K., Ikonen, V.-P., Lyytikäinen-Saarenmaa, P., Tikkanen, O.-P., Honkaniemi, J., & Peltola, H. (2026)**](https://doi.org/10.1016/j.ecolmodel.2026.111837). Simulating European spruce bark beetle outbreaks in boreal forests using iLand: Model evaluation, development, and testing. Ecological Modelling, 522, 111837. https://doi.org/10.1016/j.ecolmodel.2026.111837
 
 
