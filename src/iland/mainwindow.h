@@ -37,7 +37,7 @@
 
 #include "ui/linkxmlqt.h"
 
-class QQuickView;
+class QQuickWidget;
 class QDockWidget;
 class Model;
 class Tree;
@@ -128,7 +128,7 @@ private:
     metadata mMeta;
 
     QLabel *mStatusLabel;
-    QQuickView *mRuler;
+    QQuickWidget *mRuler;
     Colors *mRulerColors;
     ResultVisualizerWidget *mResultVisualizer;
     QDockWidget *mDockOutputLegend = nullptr;

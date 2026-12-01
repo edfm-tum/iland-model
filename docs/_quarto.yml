@@ -153,6 +153,7 @@ website:
                 - wiki/barkbeetle-module.qmd
                 - wiki/bark-beetle-disturbance.qmd
                 - wiki/bite.qmd
+                - wiki/flow-module.qmd
             - section: "Forest Management"
               file: wiki/management.qmd
               contents:

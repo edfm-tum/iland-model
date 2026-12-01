@@ -1081,7 +1081,7 @@ void ScriptGlobal::throwError(const QString &errormessage)
     qWarning() << "Scripterror:" << errormessage;
 }
 
-void ScriptGlobal::loadScript(const QString &fileName)
+bool ScriptGlobal::loadScript(const QString &fileName)
 {
     mLastErrorMessage.clear();
     QJSEngine *engine = GlobalSettings::instance()->scriptEngine();
@@ -1090,13 +1090,13 @@ void ScriptGlobal::loadScript(const QString &fileName)
     if (!QFile::exists(fileName)) {
         mLastErrorMessage = QString("Loading of Javascript file '%1' failed: file does not exist.").arg(fileName);
         qCritical().noquote() << mLastErrorMessage;
-        return;
+        return false;
     }
 
     QString program = Helper::loadTextFile(fileName);
     if (program.isEmpty()) {
         qDebug() << "loading of Javascript file" << fileName << "failed because file is either missing or empty.";
-        return;
+        return false;
     }
 
     QJSValue result = engine->evaluate(program, fileName);
@@ -1105,7 +1105,9 @@ void ScriptGlobal::loadScript(const QString &fileName)
         QString err = formattedErrorMessage(result, program);
         mLastErrorMessage = err;
         qCritical().noquote() << err;
+        return false;
     }
+    return true; // no errors
 
 }
 

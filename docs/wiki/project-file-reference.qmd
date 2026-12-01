@@ -475,6 +475,50 @@ BITE, the Biotic Disturbance Engine is a general module to simulate biotic distu
 | `file` | file selection | `Source code` | **bite code**: JavaScript file that contains the definition of bite agents. |
 
 
+## Flow (`modules.flow`)
+
+The flow module simulates gravitational mass flows (GMF) like avalanches, rockfall, and mudflows. See [Flow Module](flow-module.qmd) for details.
+
+| **XML Key** | **Type** | **Default Value** | **Description** |
+| :--- | :--- | :--- | :--- |
+| `enabled` | boolean | `false` | **Enable**: Turn flow simulation on or off |
+| `executeJS` | string |  | **JS execution function**: Name of Javascript function executed automatically at the start of each year (or leave empty). |
+| `alpha` | numeric | `30.0` | **Baseline friction angle**: Baseline friction angle (degrees) representing Coulomb friction (mu = tan(alpha)). |
+| `fluxThreshold` | numeric | `0.0003` | **Flux threshold**: Minimum routing flux threshold below which flow propagation stops. |
+| `maxZDelta` | numeric | `100.0` | **Max kinetic energy height**: Maximum kinetic energy height Z_delta (meters) to prevent non-physical velocity build-up. |
+| `skipTraversedCells` | boolean | `true` | **Skip traversed cells**: Toggle to skip starting/release cells that have already been traversed by a previous downhill path (FlowPy reference default). |
+| `avalanche.alpha` | numeric | `25.0` | **Baseline friction angle**: Baseline friction angle for avalanche (degrees). |
+| `avalanche.exp` | numeric | `8.0` | **Divergence exponent**: Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for avalanche. |
+| `avalanche.forestFriction.enabled` | boolean | `true` | **Friction Enabled**: Enable/disable forest friction effects for avalanche. |
+| `avalanche.forestFriction.maxAddedFriction` | numeric | `10.0` | **Max added friction**: Maximum additional friction angle (degrees) in dense forest. |
+| `avalanche.forestFriction.minAddedFriction` | numeric | `2.0` | **Min added friction**: Minimum additional friction angle (degrees) in sparse forest. |
+| `avalanche.forestFriction.noFrictionEffectVelocity` | numeric | `30.0` | **Velocity threshold**: Velocity threshold (m/s) above which the forest friction effect ceases. |
+| `avalanche.forestDetrainment.enabled` | boolean | `false` | **Detrainment Enabled**: Enable/disable forest detrainment effects for avalanche. |
+| `avalanche.forestDetrainment.maxAddedDetrainment` | numeric | `0.0` | **Max detrainment**: Maximum detrainment rate (fraction/step) in dense forest. |
+| `avalanche.forestDetrainment.minAddedDetrainment` | numeric | `0.0` | **Min detrainment**: Minimum detrainment rate (fraction/step) in sparse forest. |
+| `avalanche.forestDetrainment.noDetrainmentEffectVelocity` | numeric | `30.0` | **Velocity threshold**: Velocity threshold (m/s) above which forest detrainment ceases. |
+| `rockfall.alpha` | numeric | `32.0` | **Baseline friction angle**: Baseline friction angle for rockfall (degrees). |
+| `rockfall.exp` | numeric | `50.0` | **Divergence exponent**: Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for rockfall. |
+| `rockfall.forestFriction.enabled` | boolean | `true` | **Friction Enabled**: Enable/disable forest friction effects for rockfall. |
+| `rockfall.forestFriction.maxAddedFriction` | numeric | `15.0` | **Max added friction**: Maximum additional friction angle (degrees) in dense forest. |
+| `rockfall.forestFriction.minAddedFriction` | numeric | `5.0` | **Min added friction**: Minimum additional friction angle (degrees) in sparse forest. |
+| `rockfall.forestFriction.noFrictionEffectVelocity` | numeric | `20.0` | **Velocity threshold**: Velocity threshold (m/s) above which the forest friction effect ceases. |
+| `rockfall.forestDetrainment.enabled` | boolean | `true` | **Detrainment Enabled**: Enable/disable forest detrainment effects for rockfall. |
+| `rockfall.forestDetrainment.maxAddedDetrainment` | numeric | `0.05` | **Max detrainment**: Maximum detrainment rate (fraction/step) in dense forest. |
+| `rockfall.forestDetrainment.minAddedDetrainment` | numeric | `0.01` | **Min detrainment**: Minimum detrainment rate (fraction/step) in sparse forest. |
+| `rockfall.forestDetrainment.noDetrainmentEffectVelocity` | numeric | `20.0` | **Velocity threshold**: Velocity threshold (m/s) above which forest detrainment ceases. |
+| `mudflow.alpha` | numeric | `28.0` | **Baseline friction angle**: Baseline friction angle for mudflow (degrees). |
+| `mudflow.exp` | numeric | `5.0` | **Divergence exponent**: Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for mudflow. |
+| `mudflow.forestFriction.enabled` | boolean | `false` | **Friction Enabled**: Enable/disable forest friction effects for mudflow. |
+| `mudflow.forestFriction.maxAddedFriction` | numeric | `5.0` | **Max added friction**: Maximum additional friction angle (degrees) in dense forest. |
+| `mudflow.forestFriction.minAddedFriction` | numeric | `1.0` | **Min added friction**: Minimum additional friction angle (degrees) in sparse forest. |
+| `mudflow.forestFriction.noFrictionEffectVelocity` | numeric | `30.0` | **Velocity threshold**: Velocity threshold (m/s) above which the forest friction effect ceases. |
+| `mudflow.forestDetrainment.enabled` | boolean | `false` | **Detrainment Enabled**: Enable/disable forest detrainment effects for mudflow. |
+| `mudflow.forestDetrainment.maxAddedDetrainment` | numeric | `0.0` | **Max detrainment**: Maximum detrainment rate (fraction/step) in dense forest. |
+| `mudflow.forestDetrainment.minAddedDetrainment` | numeric | `0.0` | **Min detrainment**: Minimum detrainment rate (fraction/step) in sparse forest. |
+| `mudflow.forestDetrainment.noDetrainmentEffectVelocity` | numeric | `30.0` | **Velocity threshold**: Velocity threshold (m/s) above which forest detrainment ceases. |
+
+
 # Output Settings (`output`)
 
 

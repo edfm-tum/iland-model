@@ -7,9 +7,10 @@ deploy
 *.a
 .Rproj.user
 /src/ilandc/*.stash
+/src/ilandc/.qmake.*
 /src/ilandc/Makefile
+project_file.xml
 .qtc_clangd
-/src/ilandc/Makefile
 build/
 .DS_Store
 _site
