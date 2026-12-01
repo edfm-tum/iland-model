@@ -56,6 +56,7 @@
 #include "fmdeadtreelist.h"
 #include "scriptgrid.h"
 #include "customaggout.h"
+#include "standgridout.h"
 #include "microclimate.h"
 
 #ifdef ILAND_GUI
@@ -622,15 +623,19 @@ bool ScriptGlobal::stopOutput(QString table_name)
 
 void ScriptGlobal::useSpecialMapForOutputs(MapGridWrapper *m)
 {
-    CustomAggOut *out = dynamic_cast<CustomAggOut*>(GlobalSettings::instance()->outputManager()->find("customagg"));
-    if (!out) {
-        throwError("useSpecialMapForOutputs() requires 'customagg' output to be available!"); return;
+    if (!m || !m->isValid()) {
+        throwError("useSpecialMapForOutputs(): empty or invalid input map!"); return;
     }
-    if (!m) {
-        throwError("useSpecialMapForOutputs(): empty input map!"); return;
+    OutputManager *om = GlobalSettings::instance()->outputManager();
+    CustomAggOut *customOut = dynamic_cast<CustomAggOut*>(om->find("customagg"));
+    StandGridOut *standGridOut = dynamic_cast<StandGridOut*>(om->find("standgrid"));
+    if (!customOut && !standGridOut) {
+        throwError("useSpecialMapForOutputs() requires 'customagg' or 'standgrid' output to be available!"); return;
     }
-
-    out->setStandGrid(m->map());
+    if (customOut)
+        customOut->setStandGrid(m->map());
+    if (standGridOut)
+        standGridOut->setStandGrid(m->map());
 }
 
 void ScriptGlobal::debugOutputFilter(QList<int> ru_indices)

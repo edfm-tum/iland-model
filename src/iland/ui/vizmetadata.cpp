@@ -1111,6 +1111,40 @@ QVector<VizFilterOption> VizDataProvider::fetchFilterOptions(const VizSpec &spec
         return options;
     }
 
+    if (filterCol == QLatin1String("stand_id")) {
+        const bool hasArea = cols.contains(QStringLiteral("area_ha"));
+        QSqlQuery q(db);
+        const QString sql = hasArea
+            ? QString("SELECT stand_id, MAX(area_ha) FROM \"%1\" GROUP BY stand_id ORDER BY stand_id").arg(spec.table)
+            : QString("SELECT DISTINCT stand_id FROM \"%1\" ORDER BY stand_id").arg(spec.table);
+
+        if (q.exec(sql)) {
+            while (q.next()) {
+                const QVariant rawVal = q.value(0);
+                if (rawVal.isNull())
+                    continue;
+                bool idOk = false;
+                const int standId = rawVal.toInt(&idOk);
+                const QVariant storedVal = idOk ? QVariant(standId) : rawVal;
+                const QString idStr = idOk ? QString::number(standId) : rawVal.toString();
+
+                QString label;
+                if (hasArea) {
+                    bool areaOk = false;
+                    const double areaHa = q.value(1).toDouble(&areaOk);
+                    if (areaOk && std::isfinite(areaHa) && areaHa > 0.0)
+                        label = QString("Stand %1 (%2 ha)").arg(idStr).arg(areaHa, 0, 'f', 2);
+                    else
+                        label = QString("Stand %1").arg(idStr);
+                } else {
+                    label = QString("Stand %1").arg(idStr);
+                }
+                options.append({ storedVal, label });
+            }
+        }
+        return options;
+    }
+
     // Generic discrete column filter ("id", "agent", "reason", "stage", etc.)
     QSqlQuery q(db);
     if (q.exec(QString("SELECT DISTINCT \"%1\" FROM \"%2\" ORDER BY \"%1\"").arg(filterCol, spec.table))) {

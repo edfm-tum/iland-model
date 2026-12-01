@@ -201,37 +201,6 @@
       ]
     },
     {
-      "id": "nitrogen_pools_landscape",
-      "name": "Ecosystem nitrogen pools (landscape)",
-      "category": "Landscape timelines",
-      "description": "Landscape-mean ecosystem nitrogen pools (kg N/ha).",
-      "table": "carbon",
-      "type": "stacked_area",
-      "allowPercentToggle": true,
-      "x": "year",
-      "xLabel": "Year",
-      "yLabel": "Nitrogen (kg N/ha)",
-      "metricsMode": "all",
-      "metrics": [
-        { "col": "soil_n",        "label": "Soil (SOM)",        "color": "#543005" },
-        { "col": "litter_n",      "label": "Litter",            "color": "#bf812d" },
-        { "col": "downedWood_n",  "label": "Downed deadwood",   "color": "#dfc27d" },
-        { "col": "snags_n_tot",   "label": "Standing snags",    "color": "#878787" },
-        { "col": "roots_n",       "label": "Coarse+fine roots", "color": "#d95f02" },
-        { "col": "regeneration_n","label": "Regeneration",      "color": "#a6dba0" },
-        { "col": "stem_n",        "label": "Stem",              "color": "#1b7837" },
-        { "col": "branch_fol_n",  "label": "Branches+foliage",  "color": "#5aae61" }
-      ],
-      "sql": [
-        "SELECT year, soil_n, litter_n, downedWood_n,",
-        "  (snags_n + snagsOther_n) AS snags_n_tot,",
-        "  (coarseRoot_n + fineRoot_n) AS roots_n,",
-        "  regeneration_n, stem_n,",
-        "  (branch_n + foliage_n) AS branch_fol_n",
-        "FROM carbon WHERE ru = -1 ORDER BY year"
-      ]
-    },
-    {
       "id": "deadtree_pools_landscape",
       "name": "Dead trees by type & decay class (landscape)",
       "category": "Landscape timelines",
@@ -367,12 +336,12 @@
     },
 
     // -------------------------------------------------------------------------
-    // 2. Resource unit timelines
+    // 2. Detailed timelines
     // -------------------------------------------------------------------------
     {
       "id": "stand_ru_shares",
       "name": "Stand development (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Per-RU species shares over time (stacked area).",
       "table": "stand",
       "type": "stacked_area",
@@ -397,7 +366,7 @@
     {
       "id": "stand_ru_lines",
       "name": "Stand trajectories (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Per-RU variables per species as lines (including mean DBH and height).",
       "table": "stand",
       "type": "line",
@@ -419,9 +388,62 @@
       "sql": "SELECT year, species, basal_area_m2, volume_m3, dbh_avg_cm, height_avg_m, count_ha, LAI, gwl_m3 FROM stand WHERE ru = :ru ORDER BY year, species"
     },
     {
+      "id": "standgrid_shares",
+      "name": "Stand development (by stand)",
+      "category": "Detailed timelines",
+      "description": "Per-stand species shares over time (stacked area).",
+      "table": "standgrid",
+      "type": "stacked_area",
+      "allowPercentToggle": true,
+      "x": "year",
+      "xLabel": "Year",
+      "group": "species",
+      "colorMode": "species",
+      "filters": ["stand_id"],
+      "metricsMode": "select",
+      "metrics": [
+        { "col": "basal_area_m2",     "label": "Basal area (m²/ha)" },
+        { "col": "volume_m3",         "label": "Volume (m³/ha)" },
+        { "col": "count_ha",          "label": "Stem count (n/ha)" },
+        { "col": "LAI",               "label": "Leaf area index (m²/m²)" },
+        { "col": "total_carbon_kg",   "label": "Total living carbon (kg C/ha)" },
+        { "col": "cohort_count_ha",   "label": "Regen cohorts (n/ha)" },
+        { "col": "cohort_basal_area", "label": "Regen basal area (m²/ha)" },
+        { "col": "snag_volume_m3",    "label": "Standing deadwood volume (m³/ha)" }
+      ],
+      "sql": "SELECT year, species, basal_area_m2, volume_m3, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE stand_id = :stand_id ORDER BY year, species"
+    },
+    {
+      "id": "standgrid_lines",
+      "name": "Stand trajectories (by stand)",
+      "category": "Detailed timelines",
+      "description": "Per-stand variables per species as lines (including mean DBH, height, and standing deadwood).",
+      "table": "standgrid",
+      "type": "line",
+      "x": "year",
+      "xLabel": "Year",
+      "group": "species",
+      "colorMode": "species",
+      "filters": ["stand_id"],
+      "metricsMode": "select",
+      "metrics": [
+        { "col": "basal_area_m2",     "label": "Basal area (m²/ha)" },
+        { "col": "volume_m3",         "label": "Volume (m³/ha)" },
+        { "col": "dbh_avg_cm",        "label": "Mean DBH (cm)" },
+        { "col": "height_avg_m",      "label": "Mean height (m)" },
+        { "col": "count_ha",          "label": "Stem count (n/ha)" },
+        { "col": "LAI",               "label": "Leaf area index (m²/m²)" },
+        { "col": "total_carbon_kg",   "label": "Total living carbon (kg C/ha)" },
+        { "col": "cohort_count_ha",   "label": "Regen cohorts (n/ha)" },
+        { "col": "cohort_basal_area", "label": "Regen basal area (m²/ha)" },
+        { "col": "snag_volume_m3",    "label": "Standing deadwood volume (m³/ha)" }
+      ],
+      "sql": "SELECT year, species, basal_area_m2, volume_m3, dbh_avg_cm, height_avg_m, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE stand_id = :stand_id ORDER BY year, species"
+    },
+    {
       "id": "sapling_ru",
       "name": "Sapling / regeneration (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Regeneration layer counts, heights, ages, and LAI per species on a selected resource unit.",
       "table": "sapling",
       "type": "line",
@@ -444,7 +466,7 @@
     {
       "id": "carbon_pools_ru",
       "name": "Carbon pools (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Carbon pools on a selected resource unit (note: frequency depends on conditionRU).",
       "table": "carbon",
       "type": "stacked_area",
@@ -482,7 +504,7 @@
     {
       "id": "deadtree_pools_ru",
       "name": "Dead trees by type & decay class (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Individual dead trees on a selected resource unit grouped by standing ('S') vs. lying/downed ('D') and decay class (1–5).",
       "table": "deadtree",
       "type": "stacked_area",
@@ -537,7 +559,7 @@
     {
       "id": "carbon_fluxes_ru",
       "name": "Carbon fluxes (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Annual ecosystem carbon fluxes on a selected resource unit.",
       "table": "carbonflow",
       "type": "line",
@@ -559,7 +581,7 @@
     {
       "id": "water_balance_ru",
       "name": "Water balance (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Annual water balance components on a selected resource unit.",
       "table": "water",
       "type": "line",
@@ -580,7 +602,7 @@
     {
       "id": "soil_input_ru",
       "name": "Soil carbon input (by RU)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Labile and refractory organic matter inputs to soil (t C/ha) and decay modifier re.",
       "table": "soilinput",
       "type": "line",
@@ -598,7 +620,7 @@
     {
       "id": "production_month_boxplot",
       "name": "3PG monthly responses (seasonality)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Monthly distribution across simulated years for a selected species and resource unit.",
       "table": "production_month",
       "type": "boxplot",
@@ -626,7 +648,7 @@
     {
       "id": "production_month_timeline",
       "name": "3PG monthly responses (timeline)",
-      "category": "Resource unit timelines",
+      "category": "Detailed timelines",
       "description": "Monthly 3PG response and GPP trajectory over simulation time.",
       "table": "production_month",
       "type": "line",

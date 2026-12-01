@@ -930,7 +930,7 @@ void Model::beforeRun()
     GlobalSettings::instance()->setCurrentYear(0); // set clock to "0" (for outputs with initial state)
 
     QStringList startup_outputs;
-    startup_outputs << "stand" << "landscape" << "sapling" << "saplingdetail" << "tree" << "deadtree" << "dynamicstand"
+    startup_outputs << "stand" << "standgrid" << "landscape" << "sapling" << "saplingdetail" << "tree" << "deadtree" << "dynamicstand"
                     << "carbon" << "svdstate" << "devstage" << "ecoviz" << "customagg";
     if (did_understory_spinup)
         startup_outputs << "understory";
@@ -1121,7 +1121,7 @@ void Model::runYear()
     setCurrentTask("Write outputs");
     OutputManager *om = GlobalSettings::instance()->outputManager();
     QStringList outputs;
-    outputs << "tree" << "treeremoved" << "deadtree" << "stand" << "landscape" << "landscape_removed" << "sapling" << "saplingdetail"
+    outputs << "tree" << "treeremoved" << "deadtree" << "stand" << "standgrid" << "landscape" << "landscape_removed" << "sapling" << "saplingdetail"
             << "production_month" << "dynamicstand" << "standdead" << "management" << "carbon" << "carbonflow"
             << "soilinput" << "water" << "svdgpp" << "svdstate" << "svdindicator" << "svduniquestate"
             << "devstage" << "ecoviz" << "customagg" << "understory";

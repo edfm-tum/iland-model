@@ -20,7 +20,7 @@ To disable a built-in entry in your user file, override its `"id"` with `"enable
 {
   "version": 1,
   "visualizations": [
-    { "id": "nitrogen_pools_landscape", "enabled": false }
+    { "id": "water_climate_permafrost_landscape", "enabled": false }
   ]
 }
 ```
@@ -66,13 +66,13 @@ Every file has the top-level object:
 | `groupColors` | object | Optional `{ "code": "#rrggbb" }` color map per group. |
 | `metricsMode` | string | `"select"` (metric dropdown; default) or `"all"` (plots all listed `metrics` simultaneously as separate series). |
 | `metrics` | array | Objects `{ "col": "...", "label": "...", "color": "#...", "agg": "sum"|"none" }`. |
-| `filters` | string[] | Interactive filter dropdowns: e.g. `["ru"]`, `["species", "ru"]`, `["id"]`, `["agent"]`, `["reason"]`. |
+| `filters` | string[] | Interactive filter dropdowns: e.g. `["ru"]`, `["stand_id"]`, `["species", "ru"]`, `["id"]`, `["agent"]`, `["reason"]`. |
 | `allowPercentToggle` | boolean | Adds a **Normalize to 100%** checkbox for `"stacked_area"` and `"stacked_bar"`. |
 | `fillMissingYears` | boolean | Fills missing integer years `1..maxYear` with `0` (useful for sparse disturbance tables like `fire`, `wind`). |
 
 ### Named SQL placeholders (`:param`)
 
-Filter columns listed in `"filters"` are bound automatically as `:filterName` parameters (e.g. `:ru`, `:species`, `:id`, `:agent`, `:reason`):
+Filter columns listed in `"filters"` are bound automatically as `:filterName` parameters (e.g. `:ru`, `:stand_id`, `:species`, `:id`, `:agent`, `:reason`):
 
 - **Recommended:** reference them directly in your SQL `WHERE` clause (e.g., `WHERE ru = :ru AND species = :species`).
 - **Auto-wrapping:** if you omit `:filterName` from `sql`, iLand wraps your query as `SELECT * FROM (<sql>) WHERE <filterName> = :<filterName>`.

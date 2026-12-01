@@ -279,15 +279,16 @@ void CustomAggOutLevel::runTrees()
 
         QList<int> ids = mStandGrid->mapIds();
         for (int i=0;i<ids.size();++i) {
+            // skip stands with Ids < 0 (empty, out of project area)
+            if (ids[i] < 0)
+                continue;
+
             if (!mLevelFilter.isEmpty()) {
                 if (!mLevelFilter.calculateBool(ids[i]))
                     continue;
             }
 
             data.clear();
-            // skip stands with Ids < 1 (empty, out of project area)
-            if (ids[i] <= 0)
-                continue;
 
             // loop over all trees of each stand
             QVector<Tree*> trees = mStandGrid->trees(ids[i]);
@@ -380,15 +381,16 @@ void CustomAggOutLevel::runSnags()
         QList<int> ids = mStandGrid->mapIds();
         QVector<DeadTree*> dead_trees;
         for (int i=0;i<ids.size();++i) {
+            // skip stands with Ids < 0 (empty, out of project area)
+            if (ids[i] < 0)
+                continue;
+
             if (!mLevelFilter.isEmpty()) {
                 if (!mLevelFilter.calculateBool(ids[i]))
                     continue;
             }
 
             data.clear();
-            // skip stands with Ids < 1 (empty, out of project area)
-            if (ids[i] <= 0)
-                continue;
 
             // loop over all trees of each stand
             mStandGrid->loadDeadTrees(ids[i], dead_trees);
@@ -466,15 +468,16 @@ void CustomAggOutLevel::runSaplings()
 
         QList<int> ids = mStandGrid->mapIds();
         for (int i=0;i<ids.size();++i) {
+            // skip stands with Ids < 0 (empty, out of project area)
+            if (ids[i] < 0)
+                continue;
+
             if (!mLevelFilter.isEmpty()) {
                 if (!mLevelFilter.calculateBool(ids[i]))
                     continue;
             }
 
             data.clear();
-            // skip stands with Ids < 1 (empty, out of project area)
-            if (ids[i] <= 0)
-                continue;
 
             SaplingCellRunner scr(ids[i], mStandGrid);
             SaplingWrapper sw;
