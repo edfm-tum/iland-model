@@ -698,6 +698,98 @@ lib.repeater = function(options) {
 
 
 /**
+ * Creates a activity, that regularly checks stand conditions and sends a signal, if conditions are met.
+ *
+ * This function is useful for creating activities that wait until a certain condition e.g. topHeight is met.
+ *
+ * @method checkCondition
+ * @param {object} options Options for configuring the repeater.
+ *   @param {object} options.schedule Schedule object for starting the repeater.
+ *   @param {string} options.id A unique identifier for the repeater activity (default: 'repeater').
+ *   @param {object|string} options.condition Object or string specifying the condition that has to be met (e.g. stand.dbh) - not done properly yet
+ *   @param {object|string} options.threshold Object or string specifying the threshold of the condition that has to be met (e.g. 40) - not done properly yet
+ *   @param {number} options.count Number of times to check if conditions are met (default: 20).
+ *   @param {number} options.interval Interval (in years) between condition checks (default: 5).
+ *   @param {string} options.signal Name of the signal to emit if condition is met.
+ *   @param {boolean} options.block Whether the repeater should block other activities until it finishes (default: true).
+ * @return {object} act - An object describing the repeater activity.
+ * @example
+ *   // Check if the average dbh of a stand has reached the threshold 40cm, starting at 70% of the rotation time, checking every 5 years.
+ *   lib.checkCondition({
+ *       schedule: { optRel: 0.7 },
+ *       condition: "stand.dbh",
+ *       threshold: 40,
+ *       signal: 'reached target diameter'
+ *   });
+ *
+ *   // Repeat the 'harvest' signal 3 times every 2 years, triggered by the 'ready_for_harvest' signal,
+ *   // and provide a custom parameter to the signal.
+ *   lib.repeater({
+ *       schedule: { signal: 'ready_for_harvest' },
+ *       count: 3,
+ *       interval: 2,
+ *       signal: 'harvest',
+ *       parameter: function() {
+ *           // Example: Return the current stand's basal area as the parameter.
+ *           return stand.basalArea();
+ *       }
+ *   });
+ */
+lib.checkConditions = function(options) {
+    // 1. Default Options
+    const defaultOptions = {
+        schedule: undefined, ///< when to start the repeater
+        id: 'checkConditions',
+        condition: 'stand.dbh',
+        threshold: "stand.flag('targetDiameter')",
+        delta: 0,
+        count: 10, ///< number of repetitions
+        interval: 5, ///< interval between repetitions
+        signal: undefined, ///< signal to be send out if conditions are met
+        block: false, ///< all other activities resume during conditions are checked regularly
+    };
+
+    const opts = lib.mergeOptions(defaultOptions, options || {});
+    if (opts.signal === undefined)
+        throw new Error("Repeater: signal is required!");
+
+
+    return {
+        type: 'general', schedule: opts.schedule,
+        id: opts.id,
+        action: function() {
+            // const repeat_interval = opts.interval;
+            // const repeat_count = opts.count;
+            // const signal = opts.signal;
+            let condition_met = false;
+
+            stand.repeat(this,
+                function() {
+                    if (condition_met == false) {
+                        lib.log(`checkConditions: check condition "${opts.condition}" >= "${opts.threshold}"`);
+
+                        if(stand.dbh >= stand.flag('targetDiameter') - opts.delta) {
+                            lib.log(`checkConditions: condition met - emit signal "${opts.signal}"`);
+                            stand.stp.signal(opts.signal);
+
+                            // set condition_met to true
+                            condition_met = true
+                        }
+                    };
+
+                },
+                opts.interval,
+                opts.count);
+
+            // make sure that only the repeater runs
+            if (opts.block)
+                stand.sleep(opts.interval * opts.count);
+        },
+    }
+}
+
+
+/**
  * Constructs a iLand expression for filtering trees based on the proportion of target species in the stand.
  * When the relative basal area of all target species combined is below `threshold`, then
  * trees of these species are filtered out. The chance of being filtered out declines linearly up to
