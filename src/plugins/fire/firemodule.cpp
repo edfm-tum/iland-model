@@ -916,7 +916,7 @@ bool FireModule::burnPixel(const QPoint &pos, FireRUData &ru_data)
         //  As regeneration happens before the fire routine, any newly regenarated saplings are killed as well.
         //  Note: re-sprouting after fire from adult trees happens after killing the regeneration
         if (GlobalSettings::instance()->model()->saplings())
-            GlobalSettings::instance()->model()->saplings()->clearSaplings(pixel_rect, true, true);
+            GlobalSettings::instance()->model()->saplings()->clearSaplings(pixel_rect, Saplings::ClearDisturbance, true);
         //ru->clearSaplings(pixel_rect, true); [old version]
     }
 

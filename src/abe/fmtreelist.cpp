@@ -805,7 +805,7 @@ int FMTreeList::killSaplings(QString expression)
                 if (sc->saplings[i].is_occupied()) {
                     sw.setSaplingTree(&sc->saplings[i], sc->ru());
                     if (expr.execute()) {
-                        sc->saplings[i].clear();
+                        Saplings::killSapling(sc->saplings[i], sc->ru());
                         nsap_removed++;
                     }
                 }

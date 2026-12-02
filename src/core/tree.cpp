@@ -1141,6 +1141,8 @@ inline double Tree::relative_height_growth()
   @sa ResourceUnit::cleanTreeList(), remove() */
 void Tree::die(TreeGrowthData *d)
 {
+    if (isDead())
+        return;
     setFlag(Tree::TreeDead, true); // set flag that tree is dead
     mRU->treeDied();
     ResourceUnitSpecies &rus = mRU->resourceUnitSpecies(species());
@@ -1153,6 +1155,8 @@ void Tree::die(TreeGrowthData *d)
 /// remove a tree (most likely due to harvest) from the system.
 void Tree::remove(double removeFoliage, double removeBranch, double removeStem )
 {
+    if (isDead())
+        return;
     setFlag(Tree::TreeDead, true); // set flag that tree is dead
     setIsHarvested();
     mRU->treeDied();
@@ -1178,6 +1182,8 @@ void Tree::removeDisturbance(const double stem_to_soil_fraction,
                              const double branch_to_snag_fraction,
                              const double foliage_to_soil_fraction)
 {
+    if (isDead())
+        return;
     setFlag(Tree::TreeDead, true); // set flag that tree is dead
     mRU->treeDied();
     ResourceUnitSpecies &rus = mRU->resourceUnitSpecies(species());
@@ -1235,10 +1241,14 @@ void Tree::setHeight(const float height)
 void Tree::mortality(TreeGrowthData &d)
 {
     // death if leaf area is 0 or if stem biomass is 0
-    if (mFoliageMass<0.00001f)
+    if (mFoliageMass<0.00001f) {
         die();
-    if (mStemMass == 0.f)
+        return;
+    }
+    if (mStemMass == 0.f) {
         die();
+        return;
+    }
 
     double p_death,  p_stress, p_intrinsic;
     p_intrinsic = species()->deathProb_intrinsic();
@@ -1255,8 +1265,10 @@ void Tree::mortality(TreeGrowthData &d)
 void Tree::altMortality(TreeGrowthData &d)
 {
     // death if leaf area is 0
-    if (mFoliageMass<0.00001)
+    if (mFoliageMass<0.00001) {
         die();
+        return;
+    }
 
     double  p_intrinsic, p_stress=0.;
     p_intrinsic = species()->deathProb_intrinsic();

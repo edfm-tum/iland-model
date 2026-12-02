@@ -494,14 +494,14 @@ void Management::killSaplings(MapGridWrapper *wrap, int key, QString filter)
             if (sc) {
                 if (filter.isEmpty()) {
                     // clear all saplings on the cell
-                    GlobalSettings::instance()->model()->saplings()->clearSaplings(sc,ru,false, true);
+                    GlobalSettings::instance()->model()->saplings()->clearSaplings(sc,ru,Saplings::ClearToSoil, true);
 
                 } else {
                     for (int i=0;i<SaplingCell::NSapCells;++i) {
                         if (sc->saplings[i].is_occupied()) {
                             sw.setSaplingTree(&sc->saplings[i], sc->ru());
                             if (expr.executeBool()) {
-                                sc->saplings[i].clear();
+                                Saplings::killSapling(sc->saplings[i], sc->ru());
                                 nsap_removed++;
                             }
                         }
@@ -521,7 +521,7 @@ void Management::killSaplingsResourceUnit(int ruindex)
         while (runner.next()) {
             SaplingCell *sc=GlobalSettings::instance()->model()->saplings()->cell(runner.currentIndex(),true);
             if (sc)
-                GlobalSettings::instance()->model()->saplings()->clearSaplings(sc,ru,false, true);
+                GlobalSettings::instance()->model()->saplings()->clearSaplings(sc,ru,Saplings::ClearToSoil, true);
         }
     }
 }

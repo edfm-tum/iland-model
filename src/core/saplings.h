@@ -161,11 +161,15 @@ class SaplingStat
 {
 public:
     SaplingStat() { clearStatistics(); }
-    void clearStatistics();
+    void clearStatistics(bool clear_pending_mortality = true);
+    /// reset mortality and disturbance accumulators after SaplingStat::calculate() has processed them
+    void clearPendingMortality();
     /// calculate statistics (and carbon flows) for the saplings of species 'species' on 'ru'.
     void calculate(const Species *species, ResourceUnit *ru);
     // actions
     void addCarbonOfDeadSapling(float dbh) { mDied++; mSumDbhDied+=dbh;  }
+    /// accumulate disturbance-cleared sapling (>1.3m) carbon/nitrogen losses (aboveground to disturbance loss, belowground to soil)
+    void addCarbonOfDisturbedSapling(const Species *species, double dbh, double n_repr);
 
     // access to statistics
     int newSaplings() const { return mAdded; }
@@ -194,7 +198,7 @@ private:
     short int mAdded; ///< number of tree cohorts added (establishment)
     short int mAddedVegetative; ///< number of cohorts added (vegetative sprouting)
     short int mRecruited; ///< number of cohorts recruited (i.e. grown out of regeneration layer)
-    short int mDied; ///< number of tree cohorts died
+    int mDied; ///< number of tree cohorts died
     float mSumDbhDied; ///< running sum of dbh of died trees (used to calculate detritus)
     short int mLiving; ///< number of trees (cohorts!!!) currently in the regeneration layer
     short int mCohortsWithDbh; ///< number of cohorts that are >1.3m
@@ -210,6 +214,9 @@ private:
     CNPair mCarbonLiving; ///< kg Carbon (kg/ru) of saplings
     CNPair mCarbonGain; ///< net growth (kg / ru) of saplings
     float mCarbonOfRecruitedTrees; ///< carbon that is added when trees >4m are created
+    CNPair mDisturbanceLoss; ///< aboveground carbon/nitrogen of disturbance-cleared saplings (>1.3m) (kg/RU)
+    CNPair mDisturbanceDeadWoodBG; ///< belowground coarse root C/N of disturbance-cleared saplings (kg/RU)
+    CNPair mDisturbanceDeadFineBG; ///< belowground fine root C/N of disturbance-cleared saplings (kg/RU)
 
     friend class Saplings;
 
@@ -325,13 +332,20 @@ public:
     /// at resource unit `ru` and at the internal index `cell_index`
     static QPoint coordOfCellLIF(const ResourceUnit *ru, int cell_index);
 
-    /// clear/kill all saplings within the rectangle given by 'rectangle'.
-    /// If 'remove_biomass' is true, then the biomass is extracted (e.g. burnt), otherwise they are moved to soil
-    void clearSaplings(const QRectF &rectangle, const bool remove_biomass, bool resprout);
-    /// clear all saplings on a given cell 's' (if 'remove_biomass' is true: biomass removed from system (e.g. burnt))
-    void clearSaplings(SaplingCell *s, ResourceUnit *ru, const bool remove_biomass, bool resprout);
+    /// Fate of cleared sapling biomass in clearSaplings():
+    /// - ClearToSoil: dead sapling biomass enters soil detritus (wind uprooting, management clearing, resprouting)
+    /// - ClearDisturbance: aboveground (>1.3m) enters Snag::mTotalToDisturbance, belowground enters soil (fire)
+    /// - ClearSilent: clear slots without carbon accounting (initialization, snapshot load, full reset)
+    enum ClearMode { ClearToSoil, ClearDisturbance, ClearSilent };
+
+    /// clear/kill all saplings within the rectangle given by 'rectangle' using 'mode' to route carbon.
+    void clearSaplings(const QRectF &rectangle, ClearMode mode, bool resprout);
+    /// clear all saplings on a given cell 's' using 'mode' to route carbon.
+    void clearSaplings(SaplingCell *s, ResourceUnit *ru, ClearMode mode, bool resprout);
     /// clear all saplings, biomass is removed (not routed to the soil layer)
     void clearAllSaplings();
+    /// kill a single sapling cohort and route its carbon to soil detritus (SaplingStat::addCarbonOfDeadSapling)
+    static void killSapling(SaplingTree &sapling, const ResourceUnit *ru);
 
     /// add saplings by plantings within the (metric) rectangle. Fill cells with trees of given species/height/age
     int addSaplings(const QRectF &rectangle, QString species, double height, int age);

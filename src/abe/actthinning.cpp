@@ -954,7 +954,7 @@ bool ActThinning::runTending(FMStand* stand)
             for (int i=0;i<SaplingCell::NSapCells;++i) {
                 if (sc->saplings[i].is_occupied()) {
                     if (i != ti->index) {
-                        sc->saplings[i].clear();
+                        Saplings::killSapling(sc->saplings[i], sc->ru());
                         ++sap_removed;
                     }
                 }
@@ -971,7 +971,7 @@ bool ActThinning::runTending(FMStand* stand)
                     // we translate the favor rating (0..1)
                     double p_cut = pow(favor,  (1. / impact_strength));
                     if (drandom() < p_cut) {
-                        sc->saplings[i].clear();
+                        Saplings::killSapling(sc->saplings[i], sc->ru());
                         ++sap_removed;
                     }
 

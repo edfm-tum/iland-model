@@ -988,7 +988,7 @@ void ScriptGlobal::removeSaplings(int standId, double x, double y, double width,
         remove_rect.adjust(box.left(), box.top(), box.left(), box.top());
     }
     if (GlobalSettings::instance()->model()->saplings()) {
-        GlobalSettings::instance()->model()->saplings()->clearSaplings(remove_rect, false, true);
+        GlobalSettings::instance()->model()->saplings()->clearSaplings(remove_rect, Saplings::ClearToSoil, true);
     }
 }
 

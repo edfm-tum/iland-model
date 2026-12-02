@@ -31,6 +31,8 @@ private slots:
     void windFireAndDeadTreeRemovalConservation();
     void understoryCarbonConservationAndScaling();
     void saplingAndFullEcosystemCarbonClosure();
+    void treeDoubleDeathAndSaplingClearing();
+    void kitchenSinkCarbonBudget();
 };
 
 #endif // TEST_CARBONBALANCE_H

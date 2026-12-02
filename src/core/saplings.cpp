@@ -102,7 +102,7 @@ void Saplings::establishment(const ResourceUnit *ru, const LightProfile &profile
 
     for (QList<ResourceUnitSpecies*>::const_iterator i=ru->ruSpecies().constBegin(); i!=ru->ruSpecies().constEnd(); ++i) {
         float la = (*i)->saplingStat().leafArea();
-        (*i)->saplingStat().clearStatistics();
+        (*i)->saplingStat().clearStatistics(false);
         (*i)->saplingStat().setLeafArea(la); // retain the leaf area just in case the water cycle is executed during regeneration
     }
 
@@ -241,6 +241,10 @@ void Saplings::saplingGrowth(const ResourceUnit *ru, const LightProfile &profile
             out << (*it)->saplingStat().carbonLiving().C << (*it)->saplingStat().carbonGain().C;
 
         }
+    }
+
+    for (QList<ResourceUnitSpecies*>::const_iterator i=ru->ruSpecies().constBegin(); i!=ru->ruSpecies().constEnd(); ++i) {
+        (*i)->saplingStat().clearPendingMortality();
     }
 
 }
@@ -471,31 +475,39 @@ QPoint Saplings::coordOfCellLIF(const ResourceUnit *ru, int cell_index)
 
 
 
-void Saplings::clearSaplings(const QRectF &rectangle, const bool remove_biomass, bool resprout)
+void Saplings::clearSaplings(const QRectF &rectangle, ClearMode mode, bool resprout)
 {
     GridRunner<float> runner(GlobalSettings::instance()->model()->grid(), rectangle);
     ResourceUnit *ru;
     while (runner.next()) {
         SaplingCell *s = cell(runner.currentIndex(), true, &ru);
         if (s) {
-            clearSaplings(s, ru, remove_biomass, resprout);
+            clearSaplings(s, ru, mode, resprout);
         }
 
     }
 }
 
-void Saplings::clearSaplings(SaplingCell *s, ResourceUnit *ru, const bool remove_biomass, bool resprout)
+void Saplings::clearSaplings(SaplingCell *s, ResourceUnit *ru, ClearMode mode, bool resprout)
 {
     if (s) {
+        const int n_occ = s->n_occupied();
         for (int i=0;i<SaplingCell::NSapCells;++i)
             if (s->saplings[i].is_occupied()) {
                 ResourceUnitSpecies *rus = s->saplings[i].resourceUnitSpecies(ru);
-                if (!remove_biomass) {
+                if (mode == ClearToSoil) {
                     if (!rus || !rus->species()) {
                         qDebug() << "Saplings::clearSaplings(): invalid resource unit!!!";
                         return;
                     }
                     rus->saplingStat().addCarbonOfDeadSapling( s->saplings[i].height / rus->species()->saplingGrowthParameters().hdSapling * 100.f );
+                } else if (mode == ClearDisturbance) {
+                    if (rus && rus->species() && s->saplings[i].height > 1.3f && n_occ > 0) {
+                        const Species *sp = rus->species();
+                        const double dbh = s->saplings[i].height / sp->saplingGrowthParameters().hdSapling * 100.;
+                        const double n_repr = sp->saplingGrowthParameters().representedStemNumberH(s->saplings[i].height) / static_cast<double>(n_occ);
+                        rus->saplingStat().addCarbonOfDisturbedSapling(sp, dbh, n_repr);
+                    }
                 }
 
                 // check for resprout (e.g. after being killed by fire)
@@ -526,9 +538,23 @@ void Saplings::clearAllSaplings()
     while (runner.next()) {
         SaplingCell *s = cell(runner.currentIndex(), true, &ru);
         if (s) {
-            clearSaplings(s, ru, true, false);
+            clearSaplings(s, ru, ClearSilent, false);
         }
     }
+}
+
+void Saplings::killSapling(SaplingTree &sapling, const ResourceUnit *ru)
+{
+    if (!sapling.is_occupied())
+        return;
+    if (ru) {
+        ResourceUnitSpecies *rus = sapling.resourceUnitSpecies(ru);
+        if (rus && rus->species()) {
+            rus->saplingStat().addCarbonOfDeadSapling(
+                sapling.height / rus->species()->saplingGrowthParameters().hdSapling * 100.f);
+        }
+    }
+    sapling.clear();
 }
 
 int Saplings::addSaplings(const QRectF &rectangle, QString species, double height, int age)
@@ -564,7 +590,7 @@ int Saplings::addSprout(const Tree *t, bool tree_is_removed)
     if (tree_is_removed) {
         // if the host tree is removed (disturbance, harvest), a resprout is happening on the current pixel ( and pixels that are
         // (partially) covered by the tree crown
-        clearSaplings(sc, const_cast<ResourceUnit*>(t->ru()), false, false );
+        clearSaplings(sc, const_cast<ResourceUnit*>(t->ru()), ClearToSoil, false );
         SaplingTree *st=sc->addSapling(0.05f, 0, t->species()->index());
         if (st)
             st->set_sprout(true);
@@ -852,11 +878,10 @@ void Saplings::vegetativeSprouting(const Species *species, SaplingCell &scell, Q
     }
 }
 
-void SaplingStat::clearStatistics()
+void SaplingStat::clearStatistics(bool clear_pending_mortality)
 {
-    mRecruited=mDied=mLiving=mCohortsWithDbh=0;
+    mRecruited=mLiving=mCohortsWithDbh=0;
     mLivingSaplings=0.; mLivingSmallSaplings=0.;
-    mSumDbhDied=0.;
     mAvgHeight=0.;
     mAvgAge=0.;
     mAvgDeltaHPot=mAvgHRealized=0.;
@@ -864,7 +889,32 @@ void SaplingStat::clearStatistics()
     mLeafArea=0.; mLeafAreaIndex=0.;
     mBasalArea = 0.;
     mCarbonOfRecruitedTrees=0.;
+    if (clear_pending_mortality)
+        clearPendingMortality();
 
+}
+
+void SaplingStat::clearPendingMortality()
+{
+    mDied=0;
+    mSumDbhDied=0.f;
+    mDisturbanceLoss.clear();
+    mDisturbanceDeadWoodBG.clear();
+    mDisturbanceDeadFineBG.clear();
+}
+
+void SaplingStat::addCarbonOfDisturbedSapling(const Species *species, double dbh, double n_repr)
+{
+    if (!species || dbh <= 0. || n_repr <= 0.)
+        return;
+    const double bm_ag_wood = (species->biomassStem(dbh) + species->biomassBranch(dbh)) * n_repr;
+    const double bm_fol = species->biomassFoliage(dbh) * n_repr;
+    const double bm_croot = species->biomassRoot(dbh) * n_repr;
+    const double bm_froot = bm_fol * species->finerootFoliageRatio();
+    mDisturbanceLoss.addBiomass(bm_ag_wood, species->cnWood());
+    mDisturbanceLoss.addBiomass(bm_fol, species->cnFoliage());
+    mDisturbanceDeadWoodBG.addBiomass(bm_croot, species->cnWood());
+    mDisturbanceDeadFineBG.addBiomass(bm_froot, species->cnFineroot());
 }
 
 void SaplingStat::calculate(const Species *species, ResourceUnit *ru)
@@ -960,13 +1010,20 @@ void SaplingStat::calculate(const Species *species, ResourceUnit *ru)
                 );
 
     }
+    if (!mDisturbanceDeadWoodBG.isEmpty() || !mDisturbanceDeadFineBG.isEmpty()) {
+        dead_wood += mDisturbanceDeadWoodBG;
+        dead_fine += mDisturbanceDeadFineBG;
+    }
     if (!dead_wood.isEmpty() || !dead_fine.isEmpty())
         if (ru->snag())
             ru->snag()->addToSoil(species, dead_wood, dead_fine, dead_wood_ag, dead_fine_ag);
 
+    if (!mDisturbanceLoss.isEmpty() && ru->snag())
+        ru->snag()->addDisturbanceLoss(mDisturbanceLoss);
+
     // calculate net growth:
     // delta of stocks
-    mCarbonGain = mCarbonLiving + dead_fine + dead_wood - old_state;
+    mCarbonGain = mCarbonLiving + dead_fine + dead_wood + mDisturbanceLoss - old_state;
     mCarbonGain.C += c_turnover;
     mCarbonGain.C += mCarbonOfRecruitedTrees; // correction for newly created trees
     if (mCarbonGain.C < 0)

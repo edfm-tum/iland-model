@@ -109,7 +109,7 @@ int FMSaplingList::kill(QString filter)
     for (int i=0;i<mSaplings.size();++i) {
         sw.setSaplingTree(mSaplings[i].first, mSaplings[i].second->ru());
         if (expression.execute()) {
-            mSaplings[i].first->clear();
+            Saplings::killSapling(*mSaplings[i].first, mSaplings[i].second->ru());
             mSaplings[i].second->checkState();
             nsap_removed++;
         }

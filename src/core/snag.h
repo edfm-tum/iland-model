@@ -144,6 +144,8 @@ public:
 
     /// record combusted biomass from a living tree directly to mTotalToDisturbance before Tree::removeBiomassOfTree()
     void addDisturbanceLoss(const Tree *tree, double burn_foliage_frac, double burn_branch_frac, double burn_stem_frac);
+    /// record non-tree disturbance carbon/nitrogen loss (e.g. fire-combusted saplings) directly to mTotalToDisturbance (kg/RU)
+    void addDisturbanceLoss(const CNPair &loss) { mTotalToDisturbance += loss; }
 
     /// add (died) biomass from the regeneration layer
     void addToSoil(const Species *species, const CNPair &woody_pool, const CNPair &litter_pool, double woody_aboveground_C, double fine_aboveground_C);
