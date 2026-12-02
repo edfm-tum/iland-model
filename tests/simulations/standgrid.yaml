@@ -1,0 +1,208 @@
+tests:
+  - id: standgrid_baseline
+    description: >-
+      5-year baseline run verifying standgrid output (stands 1..6, 8 ha total),
+      determinism, and conservation against landscape and stand outputs at Year 0 and Year 5.
+    project: ../fixtures/bgd_mini/project.xml
+    years: 5
+    check_determinism: true
+    params:
+      output.standgrid.enabled: true
+      output.landscape.enabled: true
+      output.stand.enabled: true
+      output.saplingdetail.enabled: true
+      output.saplingdetail.minDbh: 0
+    assertions:
+      - name: stands_and_area
+        query: |
+          SELECT
+            COUNT(DISTINCT stand_id) AS n_stands,
+            MIN(stand_id) AS min_id,
+            MAX(stand_id) AS max_id,
+            SUM(area_ha) AS total_area,
+            (SELECT COUNT(DISTINCT year) FROM standgrid) AS n_years
+          FROM (SELECT DISTINCT stand_id, area_ha FROM standgrid WHERE year = 0)
+        expect: >-
+          row['n_stands'] == 6
+          and row['min_id'] == 1
+          and row['max_id'] == 6
+          and abs(row['total_area'] - 8.0) < 1e-6
+          and row['n_years'] == 6
+
+      - name: no_missing_species_vs_landscape
+        query: |
+          SELECT COUNT(*) AS missing_rows
+          FROM landscape l
+          LEFT JOIN (SELECT DISTINCT year, species FROM standgrid) s
+            ON l.year = s.year AND l.species = s.species
+          WHERE l.year IN (0, 5)
+            AND (l.count_ha > 0 OR l.cohort_count_ha > 0)
+            AND s.species IS NULL
+        expect: "row['missing_rows'] == 0"
+
+      - name: conservation_vs_landscape_y0_y5
+        query: |
+          SELECT
+            s.year,
+            s.species,
+            ABS(s.sum_n - l.count_ha * l.area) AS diff_n,
+            ABS(s.sum_vol - l.volume_m3 * l.area) AS diff_vol,
+            ABS(s.sum_ba - l.basal_area_m2 * l.area) AS diff_ba,
+            ABS(s.sum_la - l.LAI * l.area) AS diff_la,
+            CASE WHEN s.sum_n > 0 THEN ABS(s.sum_dbh / s.sum_n - l.dbh_avg_cm) ELSE 0.0 END AS diff_dbh,
+            CASE WHEN s.sum_n > 0 THEN ABS(s.sum_h / s.sum_n - l.height_avg_m) ELSE 0.0 END AS diff_h,
+            ABS(s.sum_c - l.total_carbon_kg * l.area) AS diff_c,
+            l.total_carbon_kg * l.area AS ref_c
+          FROM (
+            SELECT
+              year,
+              species,
+              SUM(count_ha * area_ha) AS sum_n,
+              SUM(volume_m3 * area_ha) AS sum_vol,
+              SUM(basal_area_m2 * area_ha) AS sum_ba,
+              SUM(LAI * area_ha) AS sum_la,
+              SUM(dbh_avg_cm * count_ha * area_ha) AS sum_dbh,
+              SUM(height_avg_m * count_ha * area_ha) AS sum_h,
+              SUM(total_carbon_kg * area_ha) AS sum_c
+            FROM standgrid
+            WHERE year IN (0, 5)
+            GROUP BY year, species
+          ) s
+          JOIN landscape l
+            ON l.year = s.year AND l.species = s.species
+        expect: >-
+          n >= 10
+          and all(
+            r['diff_n'] < 1e-4
+            and r['diff_vol'] < 1e-4
+            and r['diff_ba'] < 1e-4
+            and r['diff_la'] < 1e-4
+            and r['diff_dbh'] < 1e-4
+            and r['diff_h'] < 1e-4
+            and ((r['ref_c'] < 100.0 and r['diff_c'] < 5.0) or r['diff_c'] / max(r['ref_c'], 1.0) < 1e-3)
+            for r in rows
+          )
+
+      - name: cohort_count_matches_saplingdetail_y0_y5
+        query: |
+          SELECT
+            s.year,
+            s.species,
+            ABS(s.sum_cohorts - COALESCE(d.n_cohorts, 0)) AS diff_cohorts
+          FROM (
+            SELECT year, species, SUM(cohort_count_ha * area_ha) AS sum_cohorts
+            FROM standgrid
+            WHERE year IN (0, 5)
+            GROUP BY year, species
+          ) s
+          LEFT JOIN (
+            SELECT year, species, COUNT(*) AS n_cohorts
+            FROM saplingdetail
+            WHERE year IN (0, 5)
+            GROUP BY year, species
+          ) d ON d.year = s.year AND d.species = s.species
+        expect: >-
+          n >= 10
+          and all(r['diff_cohorts'] < 1e-4 for r in rows)
+
+      - name: cohort_basal_area_matches_stand_y5
+        query: |
+          SELECT
+            ABS(
+              (SELECT SUM(cohort_basal_area * area_ha) FROM standgrid WHERE year = 5) -
+              (SELECT SUM(cohort_basal_area * area_ha) FROM stand WHERE year = 5 AND rid >= 1)
+            ) AS diff_cohort_ba,
+            (SELECT SUM(cohort_basal_area * area_ha) FROM stand WHERE year = 5 AND rid >= 1) AS ref_cohort_ba
+        expect: "row['ref_cohort_ba'] > 0 and row['diff_cohort_ba'] / row['ref_cohort_ba'] < 0.05"
+
+  - id: standgrid_filters
+    description: >-
+      Verify standgrid condition (year expression) and filter (stand ID expression).
+    project: ../fixtures/bgd_mini/project.xml
+    years: 5
+    params:
+      output.standgrid.enabled: true
+      output.standgrid.condition: "in(year, 0, 2, 5)"
+      output.standgrid.filter: "in(id, 1, 3, 5)"
+    assertions:
+      - name: filtered_years_and_stands_only
+        query: |
+          SELECT DISTINCT year, stand_id
+          FROM standgrid
+          ORDER BY year, stand_id
+        expect: >-
+          n > 0
+          and {r['year'] for r in rows} == {0, 2, 5}
+          and {r['stand_id'] for r in rows} == {1, 3, 5}
+
+  - id: standgrid_deadtree
+    description: >-
+      Verify standgrid snag_volume_m3 conservation against individual standing
+      dead trees in deadtree output over 20 years.
+    project: ../fixtures/bgd_mini/project_deadtree.xml
+    years: 20
+    check_determinism: true
+    params:
+      output.standgrid.enabled: true
+      output.standgrid.condition: "in(year, 0, 10, 20)"
+    assertions:
+      - name: snag_volume_matches_deadtree_y20
+        query: |
+          SELECT
+            d.species,
+            d.dead_vol,
+            COALESCE(s.sg_vol, 0.0) AS sg_vol,
+            ABS(COALESCE(s.sg_vol, 0.0) - d.dead_vol) AS diff_vol
+          FROM (
+            SELECT species, SUM(volume_m3) AS dead_vol
+            FROM deadtree
+            WHERE year = 20 AND type = 'S'
+            GROUP BY species
+          ) d
+          LEFT JOIN (
+            SELECT species, SUM(snag_volume_m3 * area_ha) AS sg_vol
+            FROM standgrid
+            WHERE year = 20
+            GROUP BY species
+          ) s ON d.species = s.species
+        expect: >-
+          n > 0
+          and sum(r['dead_vol'] for r in rows) > 0
+          and all(r['diff_vol'] < 1e-4 for r in rows)
+
+      - name: no_spurious_snag_volume_y0
+        query: "SELECT COALESCE(SUM(snag_volume_m3), 0.0) AS y0_snags FROM standgrid WHERE year = 0"
+        expect: "row['y0_snags'] == 0.0"
+
+  - id: standgrid_custom_map_xml
+    description: >-
+      Verify output.standgrid.mapFileName loads an external polygon raster and
+      produces identical output to the default model standGrid.
+    project: ../fixtures/bgd_mini/project.xml
+    years: 1
+    compare_with: standgrid_baseline
+    params:
+      output.standgrid.enabled: true
+      output.standgrid.mapFileName: "gis/stand_grid.asc"
+    assertions:
+      - name: matches_default_standgrid
+        query: |
+          SELECT
+            (SELECT COUNT(*) FROM main.standgrid) AS main_n,
+            (SELECT COUNT(*) FROM ref.standgrid WHERE year <= 1) AS ref_n,
+            COUNT(*) AS matched_n
+          FROM main.standgrid m
+          JOIN ref.standgrid r
+            ON m.year = r.year AND m.stand_id = r.stand_id AND m.species = r.species
+          WHERE ABS(m.area_ha - r.area_ha) < 1e-9
+            AND ABS(m.count_ha - r.count_ha) < 1e-9
+            AND ABS(m.dbh_avg_cm - r.dbh_avg_cm) < 1e-9
+            AND ABS(m.height_avg_m - r.height_avg_m) < 1e-9
+            AND ABS(m.volume_m3 - r.volume_m3) < 1e-9
+            AND ABS(m.total_carbon_kg - r.total_carbon_kg) < 1e-6
+            AND ABS(m.basal_area_m2 - r.basal_area_m2) < 1e-9
+            AND ABS(m.LAI - r.LAI) < 1e-9
+            AND ABS(m.cohort_count_ha - r.cohort_count_ha) < 1e-9
+            AND ABS(m.cohort_basal_area - r.cohort_basal_area) < 1e-9
+            AND ABS(m.snag_volume_m3 - r.snag_volume_m3) < 1e-9
+        expect: "row['main_n'] > 0 and row['main_n'] == row['ref_n'] and row['matched_n'] == row['main_n']"
