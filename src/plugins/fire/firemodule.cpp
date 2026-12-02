@@ -958,8 +958,10 @@ bool FireModule::burnPixel(const QPoint &pos, FireRUData &ru_data)
             }
 
             if (!mOnlyFireSimulation) {
-                // before tree biomass is transferred to the snag-state, a part of the biomass is combusted:
+                // before tree biomass is transferred to the snag-state, record and subtract combusted biomass:
                 t->setDeathReasonFire();
+                if (t->ru()->snag())
+                    t->ru()->snag()->addDisturbanceLoss(t, mBurnFoliageFraction, mBurnBranchFraction, mBurnStemFraction);
                 t->removeBiomassOfTree(mBurnFoliageFraction, mBurnBranchFraction, mBurnStemFraction);
                 // kill the tree and calculate flows to soil/snags
                 t->removeDisturbance(0., 1., // 100% of the remaining stem goes to snags

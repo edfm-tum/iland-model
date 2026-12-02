@@ -51,8 +51,8 @@ public slots:
 
 
     // actions
-    /// remove all snags / SWD list items from iLand
-    int remove();
+    /// remove all snags / DWD list items from iLand; 'remove_fraction' (0..1) specifies the removed share (1 = removed from ecosystem, 0 = left on site/soil)
+    int remove(double remove_fraction = 1.0);
 
     // access
     /// filter list according th the expression provided as 'filter'

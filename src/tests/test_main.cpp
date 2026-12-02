@@ -23,6 +23,7 @@
 #include <cstdio>
 
 #include "globalsettings.h"
+#include "test_carbonbalance.h"
 #include "test_core_entities.h"
 #include "test_data_stats.h"
 #include "test_expression.h"
@@ -55,16 +56,18 @@ int main(int argc, char *argv[])
     TestCoreEntities testCoreEntities;
     TestScriptEngine testScriptEngine;
     TestStandLoader testStandLoader;
+    TestCarbonBalance testCarbonBalance;
 
     const QVector<SuiteEntry> suites = {
-        {"TestExpression",   &testExpression},
-        {"TestGrid",         &testGrid},
-        {"TestXmlHelper",    &testXmlHelper},
-        {"TestDataStats",    &testDataStats},
-        {"TestRandomStamps", &testRandomStamps},
-        {"TestCoreEntities", &testCoreEntities},
-        {"TestScriptEngine", &testScriptEngine},
-        {"TestStandLoader",  &testStandLoader},
+        {"TestExpression",    &testExpression},
+        {"TestGrid",          &testGrid},
+        {"TestXmlHelper",     &testXmlHelper},
+        {"TestDataStats",     &testDataStats},
+        {"TestRandomStamps",  &testRandomStamps},
+        {"TestCoreEntities",  &testCoreEntities},
+        {"TestScriptEngine",  &testScriptEngine},
+        {"TestStandLoader",   &testStandLoader},
+        {"TestCarbonBalance", &testCarbonBalance},
     };
 
     const QStringList args = app.arguments();

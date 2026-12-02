@@ -131,6 +131,21 @@ Applies a filter to the current list of dead trees. Only elements for which the
 **/
 
 /**
+Removes all dead tree elements currently in the list from iLand (and clears the list).
+For standing dead trees (`DeadTreeList.Snags`), `remove_fraction` (default `1.0`) specifies the share of biomass exported from the ecosystem (e.g. salvage harvest), while `(1 - remove_fraction)` is felled onto the soil refractory pool (`downedWood`).
+For downed dead wood (`DeadTreeList.DWD`), `remove_fraction` specifies the share of the piece's remaining biomass subtracted from the soil downed-wood pool (`Soil::mYR`) and booked as harvested/removed.
+
+@method remove
+@param {Number} [remove_fraction=1.0] Fraction of biomass removed from the forest ecosystem (`0..1`). Default is `1.0` (100% removed).
+@return {Integer} The number of dead tree elements removed from iLand.
+@Example
+     var deadwood = new DeadTreeList();
+     deadwood.loadFromStand(42, DeadTreeList.Snags, "dbh > 20");
+     // Salvage 80% of biomass and leave 20% on site as downed deadwood
+     var n = deadwood.remove(0.8);
+**/
+
+/**
 Calculates the mean value of a given `expression` for all dead tree elements in the list.
 An optional `filter` can be applied to include only specific elements in the calculation.
 

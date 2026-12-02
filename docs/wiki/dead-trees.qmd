@@ -93,11 +93,30 @@ DWD: when an individual snag is downed, *all* biomass is transferred to the Yr s
 
 
 
-#### Snapshots
+#### Snapshots and CSV Initialization
 
+Snags and downed dead trees are integrated into snapshots, i.e., they are saved to and loaded from the `deadtrees` table in a snapshot database.
 
+In addition, individual standing and lying dead trees can be initialized directly from a CSV file configured at `model.initialization.deadTreeFile` (for `mode` = `standgrid`, `unit`, `map`, or `single`, requiring an active `model.world.standGrid` and `model.settings.soil.carbonCycleEnabled = true`). Note that the CSV file uses species- and stand-based columns (`count` is specified per hectare and scaled by each stand's stockable area):
 
-Snags/DWD are integrated into snapshots, i.e. they are included in the snapshot database (table *deadtrees*), and loaded from a snapshot database. Right now, other ways of initializing *individual* dead trees are not available.
+```csv
+stand_id,species,count,dbh_from,dbh_to,hd,decay_class,standing
+1,piab,12,15,35,80,2,1
+1,fasy,6,20,40,75,4,0
+```
+
+*   **`stand_id`**: Stand polygon ID matching `model.world.standGrid`.
+*   **`species`**: 4-character species ID.
+*   **`count`**: Target stem density (trees/ha), scaled by the stand's stockable area.
+*   **`dbh_from`, `dbh_to`**: DBH range (cm) from which each dead tree's DBH is sampled uniformly. `dbh_from` must be $\ge$ `model.settings.soil.swdDBHSingle` (an error is raised if below the threshold).
+*   **`hd`**: Height-to-diameter ratio used to calculate height (`dbh / 100 * hd`) and initial stem volume / crown radius.
+*   **`decay_class`**: Decay class `1..5`; remaining biomass fraction is sampled randomly within the corresponding `model.settings.soil.decayClassThresholds` interval (clamped above the 5% dropout limit for class 5), and `yearsStanding` / `yearsDowned` are estimated from the remaining fraction and species `snagKsw` / `snagKyr`.
+*   **`standing`**: `1` / `true` (or `S`) for standing snags; `0` / `false` (or `D`) for lying downed dead wood (`yearsDowned >= 1`).
+
+**Interaction with soil and snag pool initialization (`model.initialization.snags.*` and soil pools):** Initialized individual dead trees are added *on top* of the aggregate pool initializations at year 0:
+
+*   Standing dead trees (`standing = 1`) add their remaining stem carbon and initial stem nitrogen directly to `Snag` (included in `carbon.snags_c` / `snags_n`). Use `model.initialization.snags.swdC = 0` (or reserve it only for small snags `< swdDBHSingle`) if you want individual standing snags to represent the full SWD stock.
+*   Lying dead trees (`standing = 0`) represent decayed stems whose carbon already resides in the soil refractory pool; their decayed stem C and N are added to `Soil`'s `youngRefractory` pool (`carbon.downedWood_c`) at year 0 with `kyr` weighted by `species.snagKyr()` and `yearsDowned >= 1`, so no artificial carbon pulse enters `Soil` in year 1. Set `youngRefractoryC` accordingly (e.g. for fine/branch DWD not covered by the individual dead-tree CSV).
 
 
 

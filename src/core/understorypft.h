@@ -138,7 +138,7 @@ public:
     short int NSlots() const { return mNSlots; }
     /// leaf area index (m2/m2)
     double LAI() const { return mLAI; }
-    /// plant biomass of all plants of the state on the cell (g/m2?) // TODO: Clarify biomass units
+    /// plant biomass of all plants of the state on the cell (kg/ha)
     double biomass() const { return mBiomass; }
     /// mean height (m)
     double height() const { return mHeight; }
@@ -158,7 +158,7 @@ private:
 
     short int mNSlots {1};
     double mLAI {0.}; //m2/m2
-    double mBiomass {0.}; // TODO: Clarify biomass units
+    double mBiomass {0.}; // kg/ha
     double mHeight {0.}; // m
     double mCover {0.}; // 0..1
 

@@ -210,6 +210,7 @@ model.initialization.mode = combo|single;unit;map;standgrid;snapshot|Mode|type o
 model.initialization.type = combo|distribution;single|Type|Describes the type of a initialization file. Possible values: distribution or single (see also: initialize trees ).|simple
 model.initialization.file = file|path to initialization file|File|Path of the initialization file to be loaded. In mode unit this key needs to be overwritten by the environment file. If blank, no trees are loaded.|simple
 model.initialization.saplingFile = file|path to sapling file|Sapling File|Path of the initialization file for saplings (see initialize trees). If blank, no saplings are loaded.|simple
+model.initialization.deadTreeFile = file|path to dead tree init file|Dead Tree File|Path of the CSV initialization file for individual standing and lying dead trees (see dead trees). If blank, no individual dead trees are loaded.|simple
 model.initialization.mapFileName = file|file for init and matching stands|Map File Name|When using the 'map' mode, the matching of stands and init files is defined in this file.|simple
 model.initialization.randomFunction = string|function expression|Random Function|Defines the function (as an expression) used when estimating positions for individual trees (for init files of type distribution).|advanced
 model.initialization.stockingCap = numeric|1.2|Stocking cap|Base Reineke relative stocking threshold (1.0 = full self-thinning line) on a 10m pixel above which excess trees smoothly spill over to neighboring pixels (0 = disable cap). Default: 1.2.|advanced

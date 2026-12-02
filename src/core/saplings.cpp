@@ -753,15 +753,9 @@ bool Saplings::growSapling(const ResourceUnit *ru, const LightProfile &profile, 
             bigtree.setup();
             const Tree *t = &bigtree;
             const_cast<ResourceUnitSpecies*>(rus)->statistics().add(t, nullptr); // count the newly created trees already in the stats
-            // account for the carbon that is *added* by the new trees
+            // account for the carbon that is *added* by the new trees; mCarbonLiving - old_state already subtracts the recruited sapling's C
             total_carbon_added += (bigtree.biomassStem()+bigtree.biomassBranch()+bigtree.biomassFoliage()+bigtree.biomassCoarseRoot()+bigtree.biomassFineRoot())*biomassCFraction;
         }
-        // clear all regeneration from this pixel (including this tree)
-        double woody_bm = species->biomassStem(dbh) + species->biomassBranch(dbh) + species->biomassRoot(dbh);
-        double foliage = species->biomassFoliage(dbh);
-        double fineroot = foliage*species->finerootFoliageRatio();
-        // the 'gap' between sapling and trees is: sum(C recruited trees) - C sapling
-        total_carbon_added -= total_carbon_added - (woody_bm + foliage + fineroot)*biomassCFraction;
 
         tree.clear(); // clear this tree (no carbon flow to the ground)
         for (int i=0;i<SaplingCell::NSapCells;++i) {
@@ -908,7 +902,7 @@ void SaplingStat::calculate(const Species *species, ResourceUnit *ru)
         mCarbonLiving.addBiomass( woody_bm*n, species->cnWood()  );
         mCarbonLiving.addBiomass( foliage* n , species->cnFoliage()  );
         mCarbonLiving.addBiomass( fineroot* n, species->cnFineroot()  );
-        c_turnover = (foliage*species->turnoverRoot() + fineroot*species->turnoverRoot())* n * biomassCFraction;
+        c_turnover = (foliage*species->turnoverLeaf() + fineroot*species->turnoverRoot())* n * biomassCFraction;
 
         DBGMODE(
         if (isnan(mCarbonLiving.C))

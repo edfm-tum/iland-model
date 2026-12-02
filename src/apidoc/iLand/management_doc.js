@@ -383,6 +383,7 @@ Kill all saplings (i.e. trees <4m) which are located on the resource unit identi
 (Hacky) function to modify the carbon content of the snag/soil pools of resource units covered by pixels with `standID` on the `map`.
 If the resource unit is only partially covered, the factors are scaled accordingly.
 The parameters are remove-fractions, i.e. values of 0 mean no change, values of 1 mean removal of 100% of the carbon of the respective pool.
+For individually tracked standing dead trees (`DeadTree`), `SWDfrac` removes standing snags randomly by biomass up to the requested fraction and books them to disturbance loss.
 
 @method removeSoilCarbon
 @param {Map} map A Map object with a stand grid.
@@ -391,6 +392,16 @@ The parameters are remove-fractions, i.e. values of 0 mean no change, values of 
 @param {double} DWDfrac  fraction of downed woody debris to remove.
 @param {double} litterFrac fraction of litter (yL) to remove.
 @param {double} soilFrac fraction of SOM to remove..
+*/
+
+/**
+Slashes standing snags (SWD pools, `otherWood` aboveground branches, and individually tracked standing `DeadTree`s) of polygon `key` on `map` and transfers the slashed biomass to the soil refractory deadwood pool.
+If a resource unit is only partially covered by the polygon, `slash_fraction` is scaled by the covered RU fraction.
+
+@method slashSnags
+@param {Map} map A Map object with a stand grid.
+@param {integer} key the ID of the stand to process.
+@param {double} slash_fraction fraction of standing snags to slash (`0..1`).
 */
 
 

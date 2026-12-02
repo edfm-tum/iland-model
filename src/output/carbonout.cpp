@@ -96,7 +96,7 @@ void CarbonOut::exec()
         ru_level = false;
 
 
-    QVector<double> v(26, 0.); // 8 data values
+    QVector<double> v(27, 0.); // area_ha + 26 pool columns (through understory_c)
     QVector<double>::iterator vit;
 
     for (ResourceUnit *ru : m->ruList()) {
@@ -105,7 +105,14 @@ void CarbonOut::exec()
 
         const StandStatistics &s = ru->statistics();
         int ru_count = 0;
-        double area_factor = ru->stockableArea() / cRUArea; // conversion factor from real area to per ha values
+        const double area_factor = ru->stockableArea() / cRUArea; // conversion factor from real area to per ha values
+        // biomass for understory (moss from permafrost + understory biomass in kg/ha)
+        double understory_c = 0.;
+        if (ru->waterCycle()->permafrost())
+            understory_c = ru->waterCycle()->permafrost()->mossBiomass() * biomassCFraction * 10000.; // convert from kg/m2 -> kg C / ha
+        if (m->understory() && m->understory()->isValid())
+            understory_c += m->understory()->understoryRU(ru->index())->stats().stats.biomass * biomassCFraction; // kg/ha -> kg C / ha
+
         if (ru_level) {
             *this << currentYear() << ru->index() << ru->id() << area_factor; // keys
             // biomass from trees (scaled to 1ha already)
@@ -138,13 +145,6 @@ void CarbonOut::exec()
                     << ru->soil()->oldOrganicMatter().C*1000.
                     << ru->soil()->oldOrganicMatter().N*1000.;   // soil
 
-            // biomass for understory (moss (permafrost) and understory)
-            double understory_c = 0.;
-            if (ru->waterCycle()->permafrost())
-                understory_c = ru->waterCycle()->permafrost()->mossBiomass() * biomassCFraction * 10000.; // convert from kg/m2 -> kg C / ha
-            if (m->understory())
-                understory_c += m->understory()->understoryRU(ru->index())->stats().stats.biomass * biomassCFraction * 10.; // TODO: Clarify biomass units (convert from g/m2 -> kgC/ha)
-
             *this << understory_c;
 
             writeRow();
@@ -154,34 +154,28 @@ void CarbonOut::exec()
         ++ru_count;
         vit = v.begin();
         *vit++ += area_factor;
-        // carbon pools aboveground are in kg/resource unit, e.g., the sum of stem-carbon of all trees, so no scaling required
+        // living tree and regeneration pools are scaled to kg/ha -> multiply back by area_factor for landscape aggregation
         *vit++ += s.cStem() * area_factor; *vit++ += s.nStem()* area_factor;
         *vit++ += s.cBranch() * area_factor; *vit++ += s.nBranch()* area_factor;
         *vit++ += s.cFoliage() * area_factor; *vit++ += s.nFoliage()* area_factor;
         *vit++ += s.cCoarseRoot() * area_factor; *vit++ += s.nCoarseRoot()* area_factor;
         *vit++ += s.cFineRoot() * area_factor; *vit++ += s.nFineRoot()* area_factor;
         // regen
-        *vit++ += s.cRegeneration(); *vit++ += s.nRegeneration();
-        // standing dead wood: sum pools and individual snags
+        *vit++ += s.cRegeneration() * area_factor; *vit++ += s.nRegeneration() * area_factor;
+        // standing dead wood: sum pools and individual snags (stored in kg/RU)
         *vit++ += ru->snag()->totalSWD().C ; *vit++ += ru->snag()->totalSWD().N ;
         *vit++ += ru->snag()->totalOtherWood().C ; *vit++ += ru->snag()->totalOtherWood().N ; *vit++ += ru->snag()->totalOtherWood().C * ru->snag()->otherWoodAbovegroundFraction();
-        // biomass from soil (converstion to kg/ha), and scale with fraction of stockable area
+        // biomass from soil (conversion to kg/ha), and scale with fraction of stockable area
         *vit++ += ru->soil()->youngRefractory().C*area_factor * 1000.; *vit++ += ru->soil()->youngRefractory().N*area_factor * 1000.; *vit++ += ru->soil()->youngRefractory().C*area_factor * 1000. * ru->soil()->youngRefractoryAbovegroundFraction();
         *vit++ += ru->soil()->youngLabile().C*area_factor * 1000.; *vit++ += ru->soil()->youngLabile().N*area_factor * 1000.; *vit++ += ru->soil()->youngLabile().C*area_factor * 1000. * ru->soil()->youngLabileAbovegroundFraction();
         *vit++ += ru->soil()->oldOrganicMatter().C*area_factor * 1000.; *vit++ += ru->soil()->oldOrganicMatter().N*area_factor * 1000.;
- 
-        double understory_c = 0;
-        if (ru->waterCycle()->permafrost())
-            understory_c = ru->waterCycle()->permafrost()->mossBiomass() * biomassCFraction * 10000.; // convert from kg/m2 -> kg C / ha
-        if (m->understory())
-            understory_c += m->understory()->understoryRU(ru->index())->stats().stats.biomass * biomassCFraction * 10.; // TODO: Clarify biomass units (convert from g/m2 -> kgC/ha)
-
-
-        *vit++ += understory_c;
+        *vit++ += understory_c * area_factor;
 
     }
     // write landscape sums
     double total_stockable_area = v[0]; // convert to ha of stockable area
+    if (total_stockable_area <= 0.)
+        return;
     *this << currentYear() << -1 << -1; // keys
     *this << v[0]; // stockable area [m2]
     for (int i=1;i<v.size();++i)

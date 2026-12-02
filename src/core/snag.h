@@ -27,6 +27,7 @@
 class Tree; // forward
 class Species; // forward
 class ResourceUnit; // forward
+class Soil; // forward
 
 /** CNPair stores a duple of carbon and nitrogen (kg/ha)
     use addBiomass(biomass, cnratio) to add biomass; use operators (+, +=, *, *=) for simple operations. */
@@ -141,16 +142,21 @@ public:
                         const double branch_to_snag, const double branch_to_soil,
                         const double foliage_to_soil) { addBiomassPools(tree, stem_to_snag, stem_to_soil, branch_to_snag, branch_to_soil, foliage_to_soil);}
 
+    /// record combusted biomass from a living tree directly to mTotalToDisturbance before Tree::removeBiomassOfTree()
+    void addDisturbanceLoss(const Tree *tree, double burn_foliage_frac, double burn_branch_frac, double burn_stem_frac);
+
     /// add (died) biomass from the regeneration layer
     void addToSoil(const Species *species, const CNPair &woody_pool, const CNPair &litter_pool, double woody_aboveground_C, double fine_aboveground_C);
 
-    /// add non-tree biomass to soil (litter input). Inputs in kg/ha. decomposition rate in parameter value of CNPool.
-    void addBiomassToSoil(const CNPool &woody_pool, const CNPool &litter_pool, double aboveground_frac);
+    /// add non-tree biomass to soil (litter input). Inputs in kg/RU. decomposition rate in parameter value of CNPool.
+    void addBiomassToSoil(const CNPool &woody_pool, const CNPool &litter_pool, double aboveground_frac = 1.0);
 
     /// disturbance function: remove the fraction of 'factor' of biomass from the SWD pools; 0: remove nothing, 1: remove all
     void removeCarbon(const double factor);
     /// cut down swd and move to soil pools
     void management(const double factor);
+    /// remove an individual dead tree (standing or downed); 'remove_fraction' (0..1) is exported to mTotalToExtern, the remainder goes to soil (for standing) or stays in Soil::mYR (for downed)
+    void removeDeadTree(DeadTree &dt, double remove_fraction, Soil *soil);
     QList<QVariant> debugList(); ///< return a debug output
     /// clean up list of dead trees
     void packDeadTreeList();
@@ -163,6 +169,9 @@ public:
 private:
     /// storage for snags that are stored individually
     QVector<DeadTree> mDeadTrees;
+
+    /// sample standing dead trees randomly until removed biomass reaches 'factor' of standing dead tree biomass
+    QVector<int> sampleStandingDeadTreesByBiomass(double factor);
 
     /// split the biomass of a tree into snag pools or move part of the tree directly to the soil
     void addBiomassPools(const Tree *tree, const double stem_to_snag, const double stem_to_soil, const double branch_to_snag, double branch_to_soil, const double foliage_to_soil);

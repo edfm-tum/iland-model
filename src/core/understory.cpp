@@ -73,6 +73,8 @@ void Understory::setup()
 {
     DebugTimer t("Understory - setup");
     qDebug() << "Understory module - setup";
+    if (!Model::settings().regenerationEnabled)
+        throw IException("Understory: the understory module requires regeneration to be enabled (model.settings.regenerationEnabled=true).");
     // settings
     mSpinupSteps = Globals->settings().valueInt("model.settings.understory.spinupSteps", 0);
     // load PFTs from external file
@@ -169,8 +171,8 @@ void Understory::runMultipleSteps(int n_steps)
         qDebug() << "Understory spinup step" << i+1 << "/" << n_steps << "...";
     }
     
-    // Refresh stats for all resource units after all steps are finished
-    Globals->model()->threadExec().run(&UnderstoryRU::yearEnd, mUnderstoryRU, false);
+    // Refresh stats for all resource units after all steps are finished (do not inject spinup litter into Snag)
+    Globals->model()->threadExec().run(&UnderstoryRU::finalizeSpinup, mUnderstoryRU, false);
 
     qDebug() << "Understory spinup completed:" << t.elapsed() << "ms";
 }
@@ -269,7 +271,7 @@ void UnderstoryVisualizer::setupVisualization()
     QStringList var_desc = {
                 "Number of 'plants' on cell",
                 "Number of 'slots' occupied per cell",
-                "Total biomass (kg/m2?)", // TODO: Clarify biomass units
+                "Total biomass (kg/ha)",
                 "LAI (m2/m2) of understory",
                 "Maximum height (m) on cell",
                 "reduction factor light due to understory",

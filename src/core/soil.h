@@ -32,6 +32,10 @@ public:
     Soil(ResourceUnit *ru=nullptr);
     /// set initial pool contents
     void setInitialState(const CNPool &young_labile_kg_ha, const CNPool &young_refractory_kg_ha, const CNPair &SOM_kg_ha, double young_labile_aboveground_frac, double young_refractory_aboveground_frac);
+    /// add initial refractory woody debris (kg/RU) into yR before simulation starts
+    void addInitialRefractory(const CNPool &woody_kg_ru, double aboveground_C_kg_ru);
+    /// remove downed woody debris carbon (kg/RU) from yR and return actual C and N removed (kg/RU)
+    CNPair removeDownedWood(double c_kg_ru);
 
     // actions
     void setSoilInput(const CNPool &labile_input_kg_ha, const CNPool &refractory_input_kg_ha, double labile_aboveground_C, double refractory_aboveground_C); ///< provide values for input pools

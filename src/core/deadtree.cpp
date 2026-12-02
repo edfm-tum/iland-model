@@ -1,18 +1,20 @@
 #include "deadtree.h"
 
-#include "tree.h"
-#include "species.h"
+#include "exception.h"
 #include "snag.h"
+#include "species.h"
+#include "stamp.h"
+#include "tree.h"
 
-DeadTree::DeadTree(const Tree *tree)
+DeadTree::DeadTree(const Tree *tree, double stem_fraction)
 {
     mSpecies = tree->species();
     QPointF tree_pos = tree->position();
     mX = tree_pos.x();
     mY = tree_pos.y();
-    mVolume = tree->volume();
-    mInititalBiomass = tree->biomassStem();
-    mBiomass = tree->biomassStem();
+    mVolume = static_cast<float>(tree->volume() * stem_fraction);
+    mInititalBiomass = static_cast<float>(tree->biomassStem() * stem_fraction);
+    mBiomass = mInititalBiomass;
     mCrownRadius = tree->crownRadius();
     mDBH = tree->dbh();
     if (mInititalBiomass <= 0.)
@@ -29,6 +31,41 @@ DeadTree::DeadTree(const Tree *tree)
         mDeathReason = 5;
         mIsStanding = false; // drop down to the ground immediately
     }
+}
+
+DeadTree DeadTree::createInitialized(const Species *species, double x, double y,
+                                   double dbh, double height, double remainingFrac,
+                                   bool standing, int yearsStanding, int yearsDowned,
+                                   std::uint8_t reason)
+{
+    if (!species || dbh <= 0. || height <= 0. || remainingFrac <= 0. || remainingFrac > 1.0)
+        throw IException("DeadTree::createInitialized: invalid parameters!");
+
+    DeadTree dt;
+    dt.mSpecies = species;
+    dt.mX = static_cast<float>(x);
+    dt.mY = static_cast<float>(y);
+    dt.mDBH = static_cast<float>(dbh);
+    dt.mVolume = static_cast<float>(species->volumeFactor() * dbh * dbh * height * 0.0001);
+    dt.mInititalBiomass = static_cast<float>(species->biomassStem(dbh));
+    if (dt.mInititalBiomass <= 0.)
+        throw IException("DeadTree::createInitialized: invalid stem biomass of <=0!");
+    dt.mBiomass = static_cast<float>(dt.mInititalBiomass * remainingFrac);
+    const Stamp *st = species->stamp(static_cast<float>(dbh), static_cast<float>(height));
+    dt.mCrownRadius = st ? st->crownRadius() : 0.f;
+    dt.mIsStanding = standing;
+    dt.mDeathReason = reason;
+    dt.mYearsStandingDead = static_cast<short int>(yearsStanding);
+    dt.mYearsDowned = static_cast<short int>(yearsDowned);
+    dt.updateDecayClass();
+    return dt;
+}
+
+void DeadTree::setDowned()
+{
+    mIsStanding = false;
+    if (mYearsStandingDead == 0 && mYearsDowned == 0)
+        mYearsDowned = 1;
 }
 
 bool DeadTree::calculate(double climate_factor, CNPair &rFlux_to_atmosphere, CNPair &rFlux_to_refr)
@@ -83,15 +120,14 @@ void DeadTree::calculateSnag(double climate_factor_re, CNPair &rFlux_to_atmosphe
 
 bool DeadTree::calculateDWD(double climate_factor_re, CNPair &rFlux_to_atmosphere, CNPair &rFlux_to_refr)
 {
+    Q_UNUSED(rFlux_to_atmosphere)
     Q_UNUSED(rFlux_to_refr)
-    // update biomass... use the decomposition rate for woody biomass on the ground
-    // Note: carbon calculation for DWD is only "for fun" - the actual tracking of
-    // biomass/carbon is done in Soil-pools! (all BM is transferred when the stem is downed)
+    // Downed deadwood biomass/carbon is tracked in Soil::mYR once downed;
+    // keep updating mBiomass here only to track decay classes (drop out < 5%).
     if (!species())
         return false;
 
     double decay_factor = exp(-species()->snagKyr() * climate_factor_re);
-    rFlux_to_atmosphere.C += mBiomass * (1. - decay_factor) * biomassCFraction;
     mBiomass *= decay_factor;
 
     updateDecayClass();

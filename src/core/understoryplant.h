@@ -176,6 +176,11 @@ public:
     void growth(const LightProfile &profile);
     /// finalize year, carbon fluxes
     void yearEnd();
+    /// finalize a spinup step without injecting litter into Snag/Soil
+    void finalizeSpinup();
+
+    /// annual net carbon uptake of understory on this RU (kg C/ha)
+    double carbonGain() const { return mCarbonGain; }
 
     // functions for statistics
     /// get pointers to the stats object for the PFT (on RU) and RU for a given plant-cell
@@ -210,10 +215,13 @@ public:
 private:
     /// accumulate data for RU level, scale to stockable area
     void updateStats();
+    void finalizeYear(bool emit_carbon_flux);
     UnderstoryStats mStats;
     QVector<UnderstoryStats> mPFTStats; ///< stats per PFT
-    ResourceUnit *mRU {0};
+    ResourceUnit *mRU {nullptr};
     std::array<UnderstoryCell, cPxPerHectare> mCells;
+    double mPrevBiomassC {0.}; ///< end-of-previous-year understory biomass C (kg C/ha)
+    double mCarbonGain {0.}; ///< annual understory net carbon uptake (kg C/ha)
 
     friend QDataStream &operator<<(QDataStream &stream, const UnderstoryRU &ru);
     friend QDataStream &operator>>(QDataStream &stream, UnderstoryRU &ru);

@@ -256,6 +256,7 @@ void UnderstoryRU::growth(const LightProfile &profile)
     mStats.clear();
     for (auto &stat : mPFTStats)
         stat.clear();
+    mCarbonGain = 0.;
 
     FloatGrid *lif_grid = GlobalSettings::instance()->model()->grid();
     QPoint imap = mRU->cornerPointOffset(); // offset on LIF/saplings grid
@@ -298,53 +299,67 @@ void UnderstoryRU::growth(const LightProfile &profile)
 
 void UnderstoryRU::yearEnd()
 {
+    finalizeYear(true);
+}
+
+void UnderstoryRU::finalizeSpinup()
+{
+    finalizeYear(false);
+}
+
+void UnderstoryRU::finalizeYear(bool emit_carbon_flux)
+{
     // collect statistics
     updateStats();
+    const double current_c = mStats.stats.biomass * biomassCFraction;
+    if (!emit_carbon_flux) {
+        mPrevBiomassC = current_c;
+        mCarbonGain = 0.;
+        return;
+    }
 
     // carbon fluxes
-    if (mRU->soil()) {
-        // a) turnover
-        int i=0;
-        double turnover_ha = 0.;
-        double mortality_ha = 0.;
-        double decomp_rate = 0.;
-        double belowground_frac = 0.;
-        double flux_CN = 0.;
-        for (auto &pft_stat: mPFTStats) {
-            const auto &pft = Understory::instance().PFTs()[i];
-            double flux = pft_stat.stats.biomass * pft->turnoverRate();
-            turnover_ha += flux;
-            mortality_ha += pft_stat.biomass_died;
-            flux +=  pft_stat.biomass_died;
+    double turnover_ha = 0.;
+    double mortality_ha = 0.;
+    double decomp_rate = 0.;
+    double belowground_frac = 0.;
+    double flux_CN = 0.;
+    int i = 0;
+    for (const auto &pft_stat : std::as_const(mPFTStats)) {
+        const auto &pft = Understory::instance().PFTs()[i];
+        double flux = pft_stat.stats.biomass * pft->turnoverRate();
+        turnover_ha += flux;
+        mortality_ha += pft_stat.biomass_died;
+        flux += pft_stat.biomass_died;
 
-            decomp_rate +=  flux * pft->litterDecompRate();
-            belowground_frac += flux * pft->belowgroundFrac();
-            flux_CN += flux * pft->CNRatio(); // weigh CN ratios by flux
-            ++i;
-        }
-        //
-        double total_c_flux = turnover_ha + mortality_ha;
-        if (total_c_flux > 0.) {
+        decomp_rate += flux * pft->litterDecompRate();
+        belowground_frac += flux * pft->belowgroundFrac();
+        flux_CN += flux * pft->CNRatio(); // weigh CN ratios by flux
+        ++i;
+    }
+
+    const double total_c_flux = turnover_ha + mortality_ha;
+    if (mRU->soil() && mRU->snag() && total_c_flux > 0.) {
+        const double area_ha = mRU->stockableArea() / cRUArea;
+        if (area_ha > 0.) {
             const double understory_r_decomp = decomp_rate / total_c_flux;
-            belowground_frac =  belowground_frac / total_c_flux;
-            // weighed CN of flux
-            double understory_CNratio = flux_CN / total_c_flux;
+            belowground_frac = belowground_frac / total_c_flux;
+            const double understory_CNratio = flux_CN / total_c_flux;
 
-
-            CNPool litter_input( total_c_flux * biomassCFraction,
-                                total_c_flux * biomassCFraction / understory_CNratio,
+            const double c_kg_ru = total_c_flux * area_ha * biomassCFraction;
+            CNPool litter_input(c_kg_ru,
+                                c_kg_ru / understory_CNratio,
                                 understory_r_decomp);
 
-            // add to litter pool: flux-weighted decomposition rate and belowground fraction
+            // add to litter pool: flux-weighted decomposition rate and aboveground fraction
             mRU->snag()->addBiomassToSoil(CNPool(),
                                           litter_input,
                                           1. - belowground_frac);
-
         }
-
     }
 
-
+    mCarbonGain = (current_c - mPrevBiomassC) + total_c_flux * biomassCFraction;
+    mPrevBiomassC = current_c;
 }
 
 
@@ -375,6 +390,11 @@ void UnderstoryRU::statsPlantTransition(const UnderstoryPlant *p, bool growth)
         ++pft_stat.transitionUp;
     } else {
         ++pft_stat.transitionDown;
+        if (!state->isFirstState()) {
+            const auto *prev_state = Understory::instance().state(p->stateId() - 1);
+            const double delta_bm = std::max(0.0, state->biomass() - prev_state->biomass());
+            pft_stat.biomass_died += static_cast<float>(delta_bm);
+        }
     }
 
 }
@@ -449,10 +469,10 @@ void UnderstoryRU::updateStats()
         pft_stat.established *= area_factor * 100.;
         pft_stat.transitionDown *= area_factor * 100.;
         pft_stat.transitionUp *= area_factor * 100.;
-        pft_stat.biomass_died *= area_factor * 100.;
         // the values now are summed over all cells
         pft_stat.stats.LAI *= area_factor; // m2/m2 on stockable area
         pft_stat.stats.biomass *= area_factor; // kg / (stockable) ha
+        pft_stat.biomass_died *= area_factor; // kg / (stockable) ha
         pft_stat.stats.cover *= area_factor * 100; // % cover (relative to stockable area)
         pft_stat.stats.height *= area_factor; // mean height
         pft_stat.stats.cellsOccupied *= area_factor * 100; // % area occupied by PFT
@@ -491,10 +511,6 @@ void UnderstoryRU::updateStats()
 
 void UnderstoryRU::clear()
 {
-    mStats.clear();
-    for (auto &stat : mPFTStats)
-        stat.clear();
-
     for (auto &cell : mCells) {
         if (cell.isValid()) {
             for (int i=0; i<UnderstoryCell::NSlots; ++i) {
@@ -503,6 +519,11 @@ void UnderstoryRU::clear()
             cell.update(*this);
         }
     }
+    mStats.clear();
+    for (auto &stat : mPFTStats)
+        stat.clear();
+    mPrevBiomassC = 0.;
+    mCarbonGain = 0.;
 }
 
 void UnderstoryRU::recollectStats()
@@ -511,6 +532,8 @@ void UnderstoryRU::recollectStats()
     for (auto &stat : mPFTStats)
         stat.clear();
     updateStats();
+    mPrevBiomassC = mStats.stats.biomass * biomassCFraction;
+    mCarbonGain = 0.;
 }
 
 double UnderstoryRU::psiMin() const

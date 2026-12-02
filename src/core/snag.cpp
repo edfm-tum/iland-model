@@ -18,13 +18,16 @@
 ********************************************************************************************/
 
 #include "snag.h"
+#include <algorithm>
 #include "globalsettings.h"
 // for calculation of climate decomposition
 #include "resourceunit.h"
 #include "watercycle.h"
 #include "climate.h"
 #include "model.h"
+#include "soil.h"
 #include "species.h"
+#include "tree.h"
 #include "microclimate.h"
 
 /** @class Snag
@@ -153,6 +156,7 @@ void Snag::setup( const ResourceUnit *ru)
     other *= 0.2;
     for (int i=0;i<5;i++)
         mOtherWood[i] = other;
+    updateTotals();
 }
 
 void Snag::scaleInitialState()
@@ -164,8 +168,7 @@ void Snag::scaleInitialState()
     mNumberOfSnags[1] *= area_factor;
     for (int i=0;i<5;i++)
         mOtherWood[i]*= area_factor;
-    mTotalSnagCarbon *= area_factor;
-
+    updateTotals();
 }
 
 // debug outputs
@@ -275,17 +278,20 @@ void Snag::calculateYear()
         return;
 
     bool to_remove = false;
-    CNPair flux_to_refr;
-    for (auto &dead_tree : mDeadTrees)
+    for (auto &dead_tree : mDeadTrees) {
+        const Species *sp = dead_tree.species();
+        CNPair flux_to_refr;
         if (!dead_tree.calculate(climate_factor_re, mTotalToAtm, flux_to_refr))
             to_remove = true;
+        if (!flux_to_refr.isEmpty() && sp) {
+            mRefractoryFlux.add(flux_to_refr, sp->snagKyr());
+            mRefrFluxAbovegroundCarbon += flux_to_refr.C;
+            mSWDtoSoil += flux_to_refr;
+        }
+    }
 
     if (to_remove)
         packDeadTreeList();
-
-    mRefractoryFlux.C += flux_to_refr.C;
-    mRefractoryFlux.N += flux_to_refr.N;
-    mRefrFluxAbovegroundCarbon += flux_to_refr.C;
 
     // process branches and coarse roots: every year one of the five baskets is emptied and transfered to the refractory soil pool
     mRefractoryFlux+=mOtherWood[mBranchCounter];
@@ -496,7 +502,7 @@ void Snag::addBiomassPools(const Tree *tree,
     if (stem_to_snag>0.) {
         if (tree->dbh() > mDBHSingle) {
             // the stem is tracked individually
-            mDeadTrees.push_back(DeadTree(tree));
+            mDeadTrees.push_back(DeadTree(tree, stem_to_snag));
             effective_stem_to_snag = 0.; // snag biomass already processed, do not double-count
 
         } else {
@@ -575,14 +581,68 @@ void Snag::addToSoil(const Species *species, const CNPair &woody_pool, const CNP
             );
 }
 
+void Snag::addDisturbanceLoss(const Tree *tree, double burn_foliage_frac, double burn_branch_frac, double burn_stem_frac)
+{
+    if (!tree || !tree->species())
+        return;
+    const Species *sp = tree->species();
+    mTotalToDisturbance.addBiomass(tree->biomassFoliage() * burn_foliage_frac, sp->cnFoliage());
+    mTotalToDisturbance.addBiomass(tree->biomassBranch() * burn_branch_frac, sp->cnWood());
+    mTotalToDisturbance.addBiomass((tree->biomassStem() - tree->biomassReserve()) * burn_stem_frac, sp->cnWood());
+}
+
 void Snag::addBiomassToSoil(const CNPool &woody_pool, const CNPool &litter_pool, double aboveground_frac)
 {
-    // add the biomass (fluxes in kg/ha)
+    aboveground_frac = limit(aboveground_frac, 0., 1.);
+    // add the biomass (fluxes in kg/RU)
     mLabileFlux.add(litter_pool, litter_pool.parameter());
     mRefractoryFlux.add(woody_pool, woody_pool.parameter());
-    // assume all biomass input is from above
-    mLabileFluxAbovegroundCarbon += litter_pool.C;
-    mRefrFluxAbovegroundCarbon += woody_pool.C;
+    mLabileFluxAbovegroundCarbon += litter_pool.C * aboveground_frac;
+    mRefrFluxAbovegroundCarbon += woody_pool.C * aboveground_frac;
+}
+
+QVector<int> Snag::sampleStandingDeadTreesByBiomass(double factor)
+{
+    QVector<int> selected;
+    if (factor <= 0. || mDeadTrees.isEmpty())
+        return selected;
+
+    QVector<int> standing;
+    double total_bm = 0.;
+    for (int i = 0; i < mDeadTrees.size(); ++i) {
+        if (mDeadTrees[i].isStanding() && mDeadTrees[i].species()) {
+            standing.push_back(i);
+            total_bm += mDeadTrees[i].biomass();
+        }
+    }
+    if (standing.isEmpty() || total_bm <= 0.)
+        return selected;
+
+    if (factor >= 1.0)
+        return standing;
+
+    const double target_bm = total_bm * factor;
+    double acc = 0.;
+    while (!standing.isEmpty()) {
+        const int pick = irandom(0, standing.size());
+        const int idx = standing[pick];
+        standing[pick] = standing.back();
+        standing.pop_back();
+
+        const double bm = mDeadTrees[idx].biomass();
+        if (acc + bm <= target_bm) {
+            selected.push_back(idx);
+            acc += bm;
+            if (acc >= target_bm)
+                break;
+        } else {
+            const double p_take = (bm > 0.) ? (target_bm - acc) / bm : 0.;
+            if (drandom() < p_take)
+                selected.push_back(idx);
+            break;
+        }
+    }
+    return selected;
 }
 
 /// disturbance function: remove the fraction of 'factor' of biomass from the SWD pools; 0: remove nothing, 1: remove all
@@ -592,18 +652,35 @@ void Snag::removeCarbon(const double factor)
     if (factor < 0. || factor > 1.) {
         qDebug() << "Snag:removeCarbon: invalid factor (allowed: [0-1]):" << factor;
     }
+    const double clamped_factor = limit(factor, 0., 1.);
     // reduce pools of currently standing dead wood and also of pools that are added
     // during (previous) management operations of the current year
     for (int i=0;i<3;i++) {
-        mTotalToDisturbance += (mSWD[i] + mToSWD[i]) * factor;
-        mSWD[i] *= (1. - factor);
-        mToSWD[i] *= (1. - factor);
+        mTotalToDisturbance += (mSWD[i] + mToSWD[i]) * clamped_factor;
+        mSWD[i] *= (1. - clamped_factor);
+        mToSWD[i] *= (1. - clamped_factor);
     }
 
     for (int i=0;i<5;i++) {
-        mTotalToDisturbance += mOtherWood[i]*factor;
-        mOtherWood[i] *= (1. - factor);
+        mTotalToDisturbance += mOtherWood[i]*clamped_factor;
+        mOtherWood[i] *= (1. - clamped_factor);
     }
+
+    const QVector<int> selected = sampleStandingDeadTreesByBiomass(clamped_factor);
+    if (!selected.isEmpty()) {
+        for (int idx : selected) {
+            DeadTree &dt = mDeadTrees[idx];
+            const Species *sp = dt.species();
+            if (!sp)
+                continue;
+            const CNPair flux(dt.biomass() * biomassCFraction,
+                              dt.initialBiomass() * biomassCFraction / sp->cnWood());
+            mTotalToDisturbance += flux;
+            dt.setToBeRemoved();
+        }
+        packDeadTreeList();
+    }
+    updateTotals();
 }
 
 
@@ -632,6 +709,46 @@ void Snag::management(const double factor)
             mOtherWoodAbovegroundFrac = (mOtherWoodAbovegroundFrac - ag_factor) / (1. - ag_factor); // the fraction of aboveground carbon
     }
 
+    const QVector<int> selected = sampleStandingDeadTreesByBiomass(factor);
+    for (int idx : selected) {
+        DeadTree &dt = mDeadTrees[idx];
+        const Species *sp = dt.species();
+        if (!sp)
+            continue;
+        const CNPair flux(dt.biomass() * biomassCFraction,
+                          dt.initialBiomass() * biomassCFraction / sp->cnWood());
+        mSWDtoSoil += flux;
+        mRefractoryFlux.add(flux, sp->snagKyr());
+        mRefrFluxAbovegroundCarbon += flux.C;
+        dt.setDowned();
+    }
+    updateTotals();
+}
+
+void Snag::removeDeadTree(DeadTree &dt, double remove_fraction, Soil *soil)
+{
+    const Species *sp = dt.species();
+    if (!sp)
+        return;
+    remove_fraction = limit(remove_fraction, 0., 1.);
+    const double c_kg = dt.biomass() * biomassCFraction;
+    const double n_kg = dt.initialBiomass() * biomassCFraction / sp->cnWood();
+    if (dt.isStanding()) {
+        mTotalToExtern += CNPair(c_kg * remove_fraction, n_kg * remove_fraction);
+        if (remove_fraction < 1.0) {
+            const CNPair to_soil(c_kg * (1.0 - remove_fraction), n_kg * (1.0 - remove_fraction));
+            mSWDtoSoil += to_soil;
+            mRefractoryFlux.add(to_soil, sp->snagKyr());
+            mRefrFluxAbovegroundCarbon += to_soil.C;
+        }
+        dt.setToBeRemoved();
+    } else {
+        if (remove_fraction > 0. && soil) {
+            const CNPair removed = soil->removeDownedWood(c_kg * remove_fraction);
+            mTotalToExtern += removed;
+        }
+        dt.setToBeRemoved();
+    }
 }
 
 

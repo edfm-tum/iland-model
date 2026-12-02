@@ -18,6 +18,7 @@
 ********************************************************************************************/
 
 #include "soil.h"
+#include <algorithm>
 #include "globalsettings.h"
 #include "xmlhelper.h" // for load settings
 #include "exception.h"
@@ -115,6 +116,45 @@ void Soil::setInitialState(const CNPool &young_labile_kg_ha,
 
     mYLaboveground_frac = young_labile_aboveground_frac;
     mYRaboveground_frac = young_refractory_aboveground_frac;
+}
+
+void Soil::addInitialRefractory(const CNPool &woody_kg_ru, double aboveground_C_kg_ru)
+{
+    if (woody_kg_ru.C <= 0.)
+        return;
+    const double area_ha = mRU ? mRU->stockableArea() / cRUArea : 1.0;
+    if (area_ha <= 0.)
+        return;
+
+    const CNPool add_t_ha = woody_kg_ru * (0.001 / area_ha);
+    const double ag_t_ha = aboveground_C_kg_ru * (0.001 / area_ha);
+    mYRaboveground_frac = std::clamp((mYR.C * mYRaboveground_frac + ag_t_ha) / (mYR.C + add_t_ha.C), 0.0, 1.0);
+    mYR += add_t_ha;
+    if (mYR.parameter() > 0.)
+        mKyr = mYR.parameter();
+}
+
+CNPair Soil::removeDownedWood(double c_kg_ru)
+{
+    if (c_kg_ru <= 0. || mYR.C <= 0.)
+        return CNPair();
+    const double area_ha = mRU ? mRU->stockableArea() / cRUArea : 1.0;
+    if (area_ha <= 0.)
+        return CNPair();
+
+    const double req_c_t_ha = c_kg_ru * 0.001 / area_ha;
+    const double actual_c_t_ha = std::min(mYR.C, req_c_t_ha);
+    const double frac = actual_c_t_ha / mYR.C;
+    const double actual_n_t_ha = mYR.N * frac;
+
+    const double ag_before = mYR.C * mYRaboveground_frac;
+    const double new_c = std::max(0.0, mYR.C - actual_c_t_ha);
+    mYRaboveground_frac = (new_c > 0.0) ? std::clamp((ag_before - actual_c_t_ha) / new_c, 0.0, 1.0) : 0.0;
+
+    mYR.C = new_c;
+    mYR.N = std::max(0.0, mYR.N - actual_n_t_ha);
+
+    return CNPair(actual_c_t_ha * 1000.0 * area_ha, actual_n_t_ha * 1000.0 * area_ha);
 }
 
 /// set soil inputs of current year (litter and deadwood)

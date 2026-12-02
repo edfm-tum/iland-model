@@ -24,14 +24,14 @@ UnderstoryOut::UnderstoryOut()
               << OutputColumn("areaGain", "total area where PFT regenerated (based on 2m cells, % of stockable area)", OutDouble)
               << OutputColumn("areaLoss", "total area with PFT mortality (based on 2m cells, % of stockable area)", OutDouble)
               << OutputColumn("LAI", "leaf area index of PFT (m2/m2)", OutDouble)
-              << OutputColumn("biomass", "biomass of PFT (kg/ha)", OutDouble); // TODO: Clarify biomass units
+              << OutputColumn("biomass", "biomass of PFT (kg/ha)", OutDouble);
 
 }
 
 void UnderstoryOut::exec()
 {
     Model *m = GlobalSettings::instance()->model();
-    if (!m->understory())
+    if (!m->understory() || !m->understory()->isValid())
         return;
 
     // global condition
@@ -46,12 +46,18 @@ void UnderstoryOut::exec()
     QVector<UnderstoryStats> lscp_ru_stats;
     lscp_ru_stats.resize(m->understory()->PFTs().size());
 
-    double total_area = 0;
+    double total_area = 0.;
 
     for (auto *ru : m->ruList()) {
-        auto *us_ru = m->understory()->understoryRU(ru->boundingBox().center());
+        if (!ru || ru->id() == -1)
+            continue;
+        auto *us_ru = m->understory()->understoryRU(ru->index());
+        if (!us_ru)
+            continue;
 
-        double area_factor = ru->stockableArea() / cRUArea; // conversion factor from real area to per ha values
+        const double area_factor = ru->stockableArea() / cRUArea; // conversion factor from real area to per ha values
+        if (area_factor <= 0.)
+            continue;
         total_area += area_factor;
 
         int pft_index = 0;
@@ -66,7 +72,10 @@ void UnderstoryOut::exec()
                     *this << stat.stats.LAI << stat.stats.biomass;
                     writeRow();
                 }
-                lscp_ru_stats[pft_index].stats += stat.stats;
+                lscp_ru_stats[pft_index].stats.cellsOccupied += stat.stats.cellsOccupied * area_factor;
+                lscp_ru_stats[pft_index].stats.cover += stat.stats.cover * area_factor;
+                lscp_ru_stats[pft_index].stats.LAI += stat.stats.LAI * area_factor;
+                lscp_ru_stats[pft_index].stats.biomass += stat.stats.biomass * area_factor;
                 lscp_ru_stats[pft_index].established += stat.established * area_factor;
                 lscp_ru_stats[pft_index].died += stat.died * area_factor;
             }
@@ -74,21 +83,20 @@ void UnderstoryOut::exec()
         }
     }
 
+    if (total_area <= 0.)
+        return;
+
     // write landscape level results
-    int pft_index = 0;
-    for (const auto &stat : lscp_ru_stats) {
-
+    for (int pft_index = 0; pft_index < lscp_ru_stats.size(); ++pft_index) {
+        const auto &stat = lscp_ru_stats[pft_index];
         if (stat.stats.cellsOccupied > 0)  {
-
-                const auto *pft = m->understory()->pft(pft_index);
-                *this << currentYear() << -1 << -1 << total_area; // keys
-                *this << pft->name();
-                *this << stat.stats.cellsOccupied / total_area << stat.stats.cover / total_area;
-                *this << stat.established / total_area << stat.died / total_area;
-                *this << stat.stats.LAI / total_area << stat.stats.biomass / total_area;
-                writeRow();
-                ++pft_index;
-
+            const auto *pft = m->understory()->pft(pft_index);
+            *this << currentYear() << -1 << -1 << total_area; // keys
+            *this << pft->name();
+            *this << stat.stats.cellsOccupied / total_area << stat.stats.cover / total_area;
+            *this << stat.established / total_area << stat.died / total_area;
+            *this << stat.stats.LAI / total_area << stat.stats.biomass / total_area;
+            writeRow();
         }
     }
 

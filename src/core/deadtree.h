@@ -12,11 +12,17 @@ class DeadTree
 {
 public:
     DeadTree() {};
-    DeadTree(const Tree *tree);
+    DeadTree(const Tree *tree, double stem_fraction = 1.0);
+    static DeadTree createInitialized(const Species *species, double x, double y,
+                                      double dbh, double height, double remainingFrac,
+                                      bool standing, int yearsStanding, int yearsDowned,
+                                      std::uint8_t reason = 1);
     /// main update function for both snags and DWD
     /// decomposition of C is tracked in rFlux_to_atmosphere, flow of matter to soil pool in rFlux_to_refr
     /// return false if tracking stops
     bool calculate(double climate_factor, CNPair &rFlux_to_atmosphere, CNPair &rFlux_to_refr);
+    /// convert a standing snag to downed deadwood after external transfer of its C/N
+    void setDowned();
     /// mark a tree to be removed on next call to Snag::packDeadTrees
     void setToBeRemoved() { mSpecies = nullptr; }
 

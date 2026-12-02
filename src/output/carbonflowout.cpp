@@ -24,6 +24,8 @@
 #include "resourceunitspecies.h"
 #include "production3pg.h"
 #include "soil.h"
+#include "understory.h"
+#include "understoryplant.h"
 
 CarbonFlowOut::CarbonFlowOut()
 {
@@ -101,6 +103,8 @@ void CarbonFlowOut::exec()
         double area_factor = ru->stockableArea() / cRUArea; //conversion factor
         npp += ru->statistics().npp() * biomassCFraction; // kg C/ha
         npp += ru->statistics().nppSaplings() * biomassCFraction; // kgC/ha
+        if (Model::settings().understoryEnabled && m->understory() && m->understory()->isValid())
+            npp += m->understory()->understoryRU(ru->index())->carbonGain();
         // Snag pools are not scaled per ha (but refer to the stockable RU), soil pools and biomass statistics (NPP, ...) are scaled.
         double to_atm = ru->snag()->fluxToAtmosphere().C / area_factor; // from snags, kg/ha
         to_atm += ru->soil()->fluxToAtmosphere().C * cRUArea/10.; // soil: t/ha -> t/m2 -> kg/ha

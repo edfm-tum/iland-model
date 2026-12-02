@@ -23,7 +23,8 @@ SOURCES += \
     test_random_stamps.cpp \
     test_core_entities.cpp \
     test_script_engine.cpp \
-    test_standloader.cpp
+    test_standloader.cpp \
+    test_carbonbalance.cpp
 
 HEADERS += \
     test_expression.h \
@@ -33,4 +34,5 @@ HEADERS += \
     test_random_stamps.h \
     test_core_entities.h \
     test_script_engine.h \
-    test_standloader.h
+    test_standloader.h \
+    test_carbonbalance.h

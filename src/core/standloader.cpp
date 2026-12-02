@@ -21,6 +21,7 @@
 
 #include <QElapsedTimer>
 #include <QMap>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -28,11 +29,14 @@
 #include <random>
 #include <utility>
 
+#include "deadtree.h"
 #include "grid.h"
 #include "model.h"
 #include "resourceunit.h"
 #include "resourceunitspecies.h"
 #include "saplings.h"
+#include "snag.h"
+#include "soil.h"
 #include "speciesset.h"
 #include "species.h"
 #include "threadrunner.h"
@@ -622,114 +626,362 @@ void StandLoader::processAfterInit()
 
     QString mode = xml.value("mode", "copy");
     if (mode == "standgrid" || mode == "unit" || mode == "map" || mode == "single") {
-        // load a file with saplings per polygon
-        QString filename = xml.value("saplingFile", "");
-        if (filename.isEmpty())
-            return;
-        const MapGrid *sg = mCurrentMap ? mCurrentMap : GlobalSettings::instance()->model()->standGrid();
-        if (!sg || !sg->isValid())
-            throw IException("Sapling-Init: 'model.initialization.saplingFile' requires an enabled and valid stand grid (model.world.standGrid).");
-        filename = GlobalSettings::instance()->path(filename, "init");
-        if (!QFile::exists(filename))
-            throw IException(QString("load-sapling-ini-file: file '%1' does not exist.").arg(filename));
-
-        CSVFile init_file(filename);
-        int istandid = init_file.columnIndex("stand_id");
-        if (istandid == -1)
-            throw IException("Sapling-Init: the init file contains no 'stand_id' column.");
-
-        prepareSaplingOptions(&xml);
-
-        if (!mAdultSpeciesGrid.isValid() && mSaplingSeedWeight < 1.0 && mModel && mModel->heightGrid() && mModel->speciesSet()) {
-            // set up potential seed sources (i.e. adult trees) to steer placement of saplings closer to pot. seed sources
-            mAdultSpeciesGrid.setup(mModel->heightGrid()->metricRect(),
-                                    mModel->heightGrid()->cellsize(),
-                                    mModel->speciesSet()->count());
-            for (const ResourceUnit *ru : mModel->ruList()) {
-                for (const Tree &t : ru->constTrees()) {
-                    if (t.species() && t.age() > t.species()->maturityAge())
-                        mAdultSpeciesGrid.mark(t.positionIndex() / cPxPerHeight, t.species()->index());
-                }
-            }
-        }
-
-        // Validate columns early before parallel execution
-        if (init_file.rowCount() > 0)
-            validateSaplingInitColumns(init_file);
-
-        // Group rows by stand_id in deterministic sorted order (handles non-contiguous rows too).
-        QMap<int, QVector<int>> rowsByStand;
-        for (int i = 0; i < init_file.rowCount(); ++i) {
-            int row_stand = init_file.value(i, istandid).toInt();
-            if (row_stand >= 0)
-                rowsByStand[row_stand].push_back(i);
-        }
-        if (rowsByStand.isEmpty())
-            return;
-
-        QElapsedTimer timer;
-        timer.start();
-
-        const uint32_t masterSeed = static_cast<uint32_t>(RandomGenerator::randInt());
-        QVector<SaplingStandJob> jobs(rowsByStand.size());
-        QVector<SaplingStandJob*> jobPtrs(rowsByStand.size());
-        int idx = 0;
-        for (auto it = rowsByStand.constBegin(); it != rowsByStand.constEnd(); ++it, ++idx) {
-            jobs[idx].standId = it.key();
-            jobs[idx].init = &init_file;
-            jobs[idx].rows = it.value();
-            jobs[idx].seed = StandInitMath::mixStandSeed(masterSeed, it.key());
-            jobPtrs[idx] = &jobs[idx];
-        }
-
-        auto worker = [this](SaplingStandJob *job) {
-            try {
-                computeStandSaplings(*job);
-            } catch (const IException &e) {
-                mModel->threadExec().throwError(e.message());
-            }
-        };
-
-        const_cast<ThreadRunner&>(mModel->threadExec()).clearErrors();
-        mModel->threadExec().run(worker, jobPtrs, false);
-        const_cast<ThreadRunner&>(mModel->threadExec()).checkErrors();
-
-        // GrassCover uses global RandomCustomPDF / irandom(), so apply it serially after parallel sapling init.
-        const int igrass = init_file.columnIndex("grass_cover");
-        if (igrass > -1 && mModel->grassCover() && mModel->grassCover()->enabled()) {
-            for (const SaplingStandJob &job : std::as_const(jobs)) {
-                if (!sg->isValid(job.standId) || job.rows.isEmpty())
-                    continue;
-                int grass_cover_value = init_file.value(job.rows.first(), igrass).toInt();
-                if (grass_cover_value < 0 || grass_cover_value > 100)
-                    throw IException(QString("The grass cover percentage (column 'grass_cover') for stand '%1' is '%2', which is invalid (expected: 0-100)")
-                                         .arg(job.standId)
-                                         .arg(grass_cover_value));
-                QList<int> indices = sg->gridIndices(job.standId);
-                QVector<float*> lif_ptrs;
-                lif_ptrs.reserve(indices.size() * cPxPerHeight * cPxPerHeight);
-                for (int gridIdx : std::as_const(indices)) {
-                    QPoint offset = sg->grid().indexOf(gridIdx) * cPxPerHeight;
-                    for (int y = 0; y < cPxPerHeight; ++y)
-                        for (int x = 0; x < cPxPerHeight; ++x)
-                            lif_ptrs.push_back(mModel->grid()->ptr(offset.x() + x, offset.y() + y));
-                }
-                mModel->grassCover()->setInitialValues(lif_ptrs, grass_cover_value);
-            }
-        }
-
-        int totalCohorts = 0;
-        double totalTargets = 0.0;
-        for (const SaplingStandJob &j : std::as_const(jobs)) {
-            totalCohorts += j.cohortsAdded;
-            totalTargets += j.totalTarget;
-        }
-        qInfo().noquote() << QString("Sapling initialization: %1 stands, %2 cohorts created (target %3) in %4 ms.")
-                                 .arg(jobs.size())
-                                 .arg(totalCohorts)
-                                 .arg(qRound(totalTargets))
-                                 .arg(timer.elapsed());
+        processSaplingFile(xml);
+        processDeadTreeFile(xml);
     }
+}
+
+void StandLoader::processSaplingFile(const XmlHelper &xml)
+{
+    // load a file with saplings per polygon
+    QString filename = xml.value("saplingFile", "");
+    if (filename.isEmpty())
+        return;
+    const MapGrid *sg = mCurrentMap ? mCurrentMap : GlobalSettings::instance()->model()->standGrid();
+    if (!sg || !sg->isValid())
+        throw IException("Sapling-Init: 'model.initialization.saplingFile' requires an enabled and valid stand grid (model.world.standGrid).");
+    filename = GlobalSettings::instance()->path(filename, "init");
+    if (!QFile::exists(filename))
+        throw IException(QString("load-sapling-ini-file: file '%1' does not exist.").arg(filename));
+
+    CSVFile init_file(filename);
+    int istandid = init_file.columnIndex("stand_id");
+    if (istandid == -1)
+        throw IException("Sapling-Init: the init file contains no 'stand_id' column.");
+
+    prepareSaplingOptions(&xml);
+
+    if (!mAdultSpeciesGrid.isValid() && mSaplingSeedWeight < 1.0 && mModel && mModel->heightGrid() && mModel->speciesSet()) {
+        // set up potential seed sources (i.e. adult trees) to steer placement of saplings closer to pot. seed sources
+        mAdultSpeciesGrid.setup(mModel->heightGrid()->metricRect(),
+                                mModel->heightGrid()->cellsize(),
+                                mModel->speciesSet()->count());
+        for (const ResourceUnit *ru : mModel->ruList()) {
+            for (const Tree &t : ru->constTrees()) {
+                if (t.species() && t.age() > t.species()->maturityAge())
+                    mAdultSpeciesGrid.mark(t.positionIndex() / cPxPerHeight, t.species()->index());
+            }
+        }
+    }
+
+    // Validate columns early before parallel execution
+    if (init_file.rowCount() > 0)
+        validateSaplingInitColumns(init_file);
+
+    // Group rows by stand_id in deterministic sorted order (handles non-contiguous rows too).
+    QMap<int, QVector<int>> rowsByStand;
+    for (int i = 0; i < init_file.rowCount(); ++i) {
+        int row_stand = init_file.value(i, istandid).toInt();
+        if (row_stand >= 0)
+            rowsByStand[row_stand].push_back(i);
+    }
+    if (rowsByStand.isEmpty())
+        return;
+
+    QElapsedTimer timer;
+    timer.start();
+
+    const uint32_t masterSeed = static_cast<uint32_t>(RandomGenerator::randInt());
+    QVector<SaplingStandJob> jobs(rowsByStand.size());
+    QVector<SaplingStandJob*> jobPtrs(rowsByStand.size());
+    int idx = 0;
+    for (auto it = rowsByStand.constBegin(); it != rowsByStand.constEnd(); ++it, ++idx) {
+        jobs[idx].standId = it.key();
+        jobs[idx].init = &init_file;
+        jobs[idx].rows = it.value();
+        jobs[idx].seed = StandInitMath::mixStandSeed(masterSeed, it.key());
+        jobPtrs[idx] = &jobs[idx];
+    }
+
+    auto worker = [this](SaplingStandJob *job) {
+        try {
+            computeStandSaplings(*job);
+        } catch (const IException &e) {
+            mModel->threadExec().throwError(e.message());
+        }
+    };
+
+    const_cast<ThreadRunner&>(mModel->threadExec()).clearErrors();
+    mModel->threadExec().run(worker, jobPtrs, false);
+    const_cast<ThreadRunner&>(mModel->threadExec()).checkErrors();
+
+    // GrassCover uses global RandomCustomPDF / irandom(), so apply it serially after parallel sapling init.
+    const int igrass = init_file.columnIndex("grass_cover");
+    if (igrass > -1 && mModel->grassCover() && mModel->grassCover()->enabled()) {
+        for (const SaplingStandJob &job : std::as_const(jobs)) {
+            if (!sg->isValid(job.standId) || job.rows.isEmpty())
+                continue;
+            int grass_cover_value = init_file.value(job.rows.first(), igrass).toInt();
+            if (grass_cover_value < 0 || grass_cover_value > 100)
+                throw IException(QString("The grass cover percentage (column 'grass_cover') for stand '%1' is '%2', which is invalid (expected: 0-100)")
+                                     .arg(job.standId)
+                                     .arg(grass_cover_value));
+            QList<int> indices = sg->gridIndices(job.standId);
+            QVector<float*> lif_ptrs;
+            lif_ptrs.reserve(indices.size() * cPxPerHeight * cPxPerHeight);
+            for (int gridIdx : std::as_const(indices)) {
+                QPoint offset = sg->grid().indexOf(gridIdx) * cPxPerHeight;
+                for (int y = 0; y < cPxPerHeight; ++y)
+                    for (int x = 0; x < cPxPerHeight; ++x)
+                        lif_ptrs.push_back(mModel->grid()->ptr(offset.x() + x, offset.y() + y));
+            }
+            mModel->grassCover()->setInitialValues(lif_ptrs, grass_cover_value);
+        }
+    }
+
+    int totalCohorts = 0;
+    double totalTargets = 0.0;
+    for (const SaplingStandJob &j : std::as_const(jobs)) {
+        totalCohorts += j.cohortsAdded;
+        totalTargets += j.totalTarget;
+    }
+    qInfo().noquote() << QString("Sapling initialization: %1 stands, %2 cohorts created (target %3) in %4 ms.")
+                             .arg(jobs.size())
+                             .arg(totalCohorts)
+                             .arg(qRound(totalTargets))
+                             .arg(timer.elapsed());
+}
+
+void StandLoader::processDeadTreeFile(const XmlHelper &xml)
+{
+    QString filename = xml.value("deadTreeFile", "");
+    if (filename.isEmpty())
+        return;
+
+    if (!mModel || !mModel->settings().carbonCycleEnabled)
+        throw IException("DeadTree-Init: 'model.initialization.deadTreeFile' requires the carbon/soil cycle to be enabled (model.settings.soil.carbonCycleEnabled).");
+
+    const MapGrid *sg = mCurrentMap ? mCurrentMap : mModel->standGrid();
+    if (!sg || !sg->isValid())
+        throw IException("DeadTree-Init: 'model.initialization.deadTreeFile' requires an enabled and valid stand grid (model.world.standGrid).");
+
+    filename = GlobalSettings::instance()->path(filename, "init");
+    if (!QFile::exists(filename))
+        throw IException(QString("load-deadtree-ini-file: file '%1' does not exist.").arg(filename));
+
+    CSVFile init_file(filename);
+    const int total = loadDeadTrees(init_file, filename);
+    qInfo().noquote() << QString("Dead tree initialization: %1 individual dead trees loaded from '%2'.")
+                             .arg(total)
+                             .arg(filename);
+}
+
+int StandLoader::loadDeadTrees(const CSVFile &init, const QString &fileName)
+{
+    if (!mModel || !mModel->settings().carbonCycleEnabled)
+        throw IException("DeadTree-Init: carbon/soil cycle must be enabled before loading dead trees.");
+
+    const MapGrid *sg = mCurrentMap ? mCurrentMap : mModel->standGrid();
+    if (!sg || !sg->isValid())
+        throw IException("DeadTree-Init: a valid stand grid (model.world.standGrid) is required.");
+
+    const int istandid = init.columnIndex("stand_id");
+    const int ispecies = init.columnIndex("species");
+    const int icount = init.columnIndex("count");
+    const int idbh_from = init.columnIndex("dbh_from");
+    const int idbh_to = init.columnIndex("dbh_to");
+    const int ihd = init.columnIndex("hd");
+    const int idecay = init.columnIndex("decay_class");
+    const int istanding = init.columnIndex("standing");
+    if (istandid < 0 || ispecies < 0 || icount < 0 || idbh_from < 0 || idbh_to < 0 ||
+        ihd < 0 || idecay < 0 || istanding < 0) {
+        throw IException(QString("DeadTree-Init: file '%1' is missing required columns "
+                                 "(expected: stand_id, species, count, dbh_from, dbh_to, hd, decay_class, standing).")
+                             .arg(fileName));
+    }
+
+    if (init.rowCount() == 0)
+        return 0;
+
+    struct DeadTreeInitRow {
+        const Species *species = nullptr;
+        double count = 0.;
+        double dbhFrom = 0.;
+        double dbhTo = 0.;
+        double hd = 0.;
+        int decayClass = 1;
+        bool standing = true;
+    };
+
+    const SpeciesSet *speciesSet = mModel->speciesSet();
+    const double minSingleDbh = Snag::singleTreeThreshold();
+    const double *decayThresholds = Snag::decayClassThresholds();
+
+    QMap<int, QVector<DeadTreeInitRow>> rowsByStand;
+    for (int r = 0; r < init.rowCount(); ++r) {
+        bool ok = false;
+        const int standId = init.value(r, istandid).toInt(&ok);
+        if (!ok) {
+            throw IException(QString("DeadTree-Init: invalid stand_id '%1' in '%2' row %3.")
+                                 .arg(init.value(r, istandid).toString(), fileName).arg(r + 1));
+        }
+
+        const QString spName = init.value(r, ispecies).toString().trimmed();
+        const Species *sp = speciesSet ? speciesSet->species(spName) : nullptr;
+        if (!sp) {
+            throw IException(QString("DeadTree-Init: unknown species '%1' in '%2' row %3.")
+                                 .arg(spName, fileName).arg(r + 1));
+        }
+
+        const double count = init.value(r, icount).toDouble(&ok);
+        if (!ok || count < 0.) {
+            throw IException(QString("DeadTree-Init: invalid count '%1' in '%2' row %3.")
+                                 .arg(init.value(r, icount).toString(), fileName).arg(r + 1));
+        }
+
+        bool ok2 = false;
+        const double dbhFrom = init.value(r, idbh_from).toDouble(&ok);
+        const double dbhTo = init.value(r, idbh_to).toDouble(&ok2);
+        if (!ok || dbhFrom <= 0. || !ok2 || dbhTo < dbhFrom) {
+            throw IException(QString("DeadTree-Init: invalid DBH range [%1, %2] in '%3' row %4.")
+                                 .arg(init.value(r, idbh_from).toString(),
+                                      init.value(r, idbh_to).toString(),
+                                      fileName).arg(r + 1));
+        }
+        if (dbhFrom < minSingleDbh) {
+            throw IException(QString("DeadTree-Init: dbh_from (%1 cm) is below model.settings.soil.swdDBHSingle (%2 cm) in '%3' row %4.")
+                                 .arg(dbhFrom).arg(minSingleDbh).arg(fileName).arg(r + 1));
+        }
+
+        const double hd = init.value(r, ihd).toDouble(&ok);
+        if (!ok || hd <= 0.) {
+            throw IException(QString("DeadTree-Init: invalid hd ratio '%1' in '%2' row %3.")
+                                 .arg(init.value(r, ihd).toString(), fileName).arg(r + 1));
+        }
+
+        const int decayClass = init.value(r, idecay).toInt(&ok);
+        if (!ok || decayClass < 1 || decayClass > 5) {
+            throw IException(QString("DeadTree-Init: invalid decay_class '%1' (expected 1..5) in '%2' row %3.")
+                                 .arg(init.value(r, idecay).toString(), fileName).arg(r + 1));
+        }
+
+        const QString standStr = init.value(r, istanding).toString().trimmed().toLower();
+        bool standing = true;
+        if (standStr == QLatin1String("1") || standStr == QLatin1String("true") ||
+            standStr == QLatin1String("yes") || standStr == QLatin1String("s")) {
+            standing = true;
+        } else if (standStr == QLatin1String("0") || standStr == QLatin1String("false") ||
+                   standStr == QLatin1String("no") || standStr == QLatin1String("d")) {
+            standing = false;
+        } else {
+            throw IException(QString("DeadTree-Init: invalid 'standing' value '%1' in '%2' row %3 (expected 1/0, true/false, yes/no, or S/D).")
+                                 .arg(init.value(r, istanding).toString(), fileName).arg(r + 1));
+        }
+
+        if (standId >= 0) {
+            DeadTreeInitRow rowItem;
+            rowItem.species = sp;
+            rowItem.count = count;
+            rowItem.dbhFrom = dbhFrom;
+            rowItem.dbhTo = dbhTo;
+            rowItem.hd = hd;
+            rowItem.decayClass = decayClass;
+            rowItem.standing = standing;
+            rowsByStand[standId].push_back(rowItem);
+        }
+    }
+
+    if (rowsByStand.isEmpty())
+        return 0;
+
+    struct ValidDeadTreePixel {
+        QPoint lifCorner;
+        ResourceUnit *ru;
+    };
+
+    int totalCreated = 0;
+    QSet<ResourceUnit*> touchedRUs;
+    QHash<ResourceUnit*, CNPool> initDownedByRu;
+
+    for (auto it = rowsByStand.constBegin(); it != rowsByStand.constEnd(); ++it) {
+        const int standId = it.key();
+        if (!sg->isValid(standId))
+            continue;
+        const QList<int> indices = sg->gridIndices(standId);
+        if (indices.isEmpty())
+            continue;
+
+        QVector<ValidDeadTreePixel> validPixels;
+        validPixels.reserve(indices.size());
+        for (int gridIdx : indices) {
+            const QPoint p10 = sg->grid().indexOf(gridIdx);
+            if (!mModel->heightGrid()->constValueAtIndex(p10).isValid())
+                continue;
+            ResourceUnit *ru = mModel->ru(sg->grid().cellCenterPoint(p10));
+            if (!ru || ru->id() == -1 || !ru->snag())
+                continue;
+            validPixels.push_back({p10 * cPxPerHeight, ru});
+        }
+        if (validPixels.isEmpty())
+            continue;
+
+        const double area_ha = static_cast<double>(validPixels.size()) * cHeightPixelArea / cRUArea;
+
+        for (const DeadTreeInitRow &rowItem : it.value()) {
+            const int n = static_cast<int>(std::floor(rowItem.count * area_ha + 0.5));
+            if (n <= 0)
+                continue;
+
+            double remLow = 0.0;
+            double remHigh = 1.0;
+            switch (rowItem.decayClass) {
+            case 1: remLow = decayThresholds[3]; remHigh = 1.0; break;
+            case 2: remLow = decayThresholds[2]; remHigh = decayThresholds[3]; break;
+            case 3: remLow = decayThresholds[1]; remHigh = decayThresholds[2]; break;
+            case 4: remLow = decayThresholds[0]; remHigh = decayThresholds[1]; break;
+            case 5:
+                remLow = (decayThresholds[0] > 0.055) ? 0.055 : 0.5 * decayThresholds[0];
+                remHigh = decayThresholds[0];
+                break;
+            default: break;
+            }
+            const double epsFloor = remLow + 1e-6 * (remHigh - remLow);
+
+            for (int i = 0; i < n; ++i) {
+                const double dbh = nrandom(rowItem.dbhFrom, rowItem.dbhTo);
+                const double height = dbh / 100.0 * rowItem.hd;
+                const double remaining = (remHigh > remLow) ? nrandom(epsFloor, remHigh) : remHigh;
+
+                int yrsStanding = 0;
+                int yrsDowned = 0;
+                if (rowItem.standing) {
+                    const double k = rowItem.species->snagKsw();
+                    yrsStanding = (k > 0. && remaining < 1.0) ? std::max(0, qRound(-std::log(remaining) / k)) : 0;
+                } else {
+                    const double k = rowItem.species->snagKyr();
+                    yrsDowned = std::max(1, (k > 0. && remaining < 1.0) ? qRound(-std::log(remaining) / k) : 1);
+                }
+
+                const ValidDeadTreePixel &px = validPixels[irandom(0, validPixels.size())];
+                const int subPx = irandom(0, cPxPerHeight * cPxPerHeight);
+                const QPoint lifPos = px.lifCorner + QPoint(subPx / cPxPerHeight, subPx % cPxPerHeight);
+                const QPointF coord = mModel->grid()->cellCenterPoint(lifPos);
+
+                DeadTree dt = DeadTree::createInitialized(rowItem.species, coord.x(), coord.y(),
+                                                          dbh, height, remaining,
+                                                          rowItem.standing, yrsStanding, yrsDowned);
+                px.ru->snag()->deadTrees().push_back(dt);
+                touchedRUs.insert(px.ru);
+                ++totalCreated;
+
+                if (!rowItem.standing) {
+                    // Option L1: add downed stem C and N directly to Soil::mYR before Year 0 outputs
+                    const CNPair downedCN(dt.biomass() * biomassCFraction,
+                                          dt.initialBiomass() * biomassCFraction / rowItem.species->cnWood());
+                    initDownedByRu[px.ru].add(downedCN, rowItem.species->snagKyr());
+                }
+            }
+        }
+    }
+
+    for (auto it = initDownedByRu.constBegin(); it != initDownedByRu.constEnd(); ++it) {
+        if (it.key()->soil() && it.value().C > 0.)
+            it.key()->soil()->addInitialRefractory(it.value(), it.value().C);
+    }
+    for (ResourceUnit *ru : std::as_const(touchedRUs))
+        ru->snag()->updateTotals();
+
+    return totalCreated;
 }
 
 void StandLoader::evaluateDebugTrees()

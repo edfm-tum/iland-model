@@ -79,6 +79,8 @@ public:
     int loadSaplings(const QString &content, int stand_id, const QString &fileName=QString());
     // load regen in stand but consider also the light conditions on the ground
     int loadSaplingsLIF(int stand_id, const CSVFile &init, int low_index, int high_index);
+    /// load individual standing and lying dead trees per stand from a CSV table
+    int loadDeadTrees(const CSVFile &init, const QString &fileName=QString());
 
 private:
     struct InitFileItem
@@ -173,6 +175,8 @@ private:
     void prepareTreeExpressions();
     void prepareLegacyPdfCdf();
     void prepareSaplingOptions(const XmlHelper *xmlOpt = nullptr);
+    void processSaplingFile(const XmlHelper &xml);
+    void processDeadTreeFile(const XmlHelper &xml);
     void computeStandTreesWeighted(StandTreeJob &job) const;
     void computeStandTreesLegacy(StandTreeJob &job) const;
     void commitPlacedTrees(const QVector<StandTreeJob> &jobs);

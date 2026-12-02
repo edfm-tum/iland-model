@@ -43,6 +43,8 @@
 #include "helper.h"
 #include "svdstate.h"
 #include "statdata.h"
+#include "understory.h"
+#include "understoryplant.h"
 #include "microclimate.h"
 
 double ResourceUnitVariables::nitrogenAvailableDelta = 0;
@@ -480,6 +482,10 @@ void ResourceUnit::yearEnd()
         double area_factor = stockableArea() / cRUArea; //conversion factor
         mUnitVariables.carbonUptake = statistics().npp() * biomassCFraction;
         mUnitVariables.carbonUptake += statistics().nppSaplings() * biomassCFraction;
+        if (Model::settings().understoryEnabled && GlobalSettings::instance()->model()->understory() &&
+            GlobalSettings::instance()->model()->understory()->isValid()) {
+            mUnitVariables.carbonUptake += GlobalSettings::instance()->model()->understory()->understoryRU(index())->carbonGain();
+        }
 
         double to_atm = snag()->fluxToAtmosphere().C / area_factor; // from snags, kgC/ha
         to_atm += soil()->fluxToAtmosphere().C *cRUArea/10.; // soil: t/ha -> t/m2 -> kg/ha

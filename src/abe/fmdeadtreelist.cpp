@@ -66,29 +66,35 @@ int ABE::FMDeadTreeList::loadFromRect(ResourceUnit *ru, const QRectF &rect)
 
 }
 
-int ABE::FMDeadTreeList::remove()
+int ABE::FMDeadTreeList::remove(double remove_fraction)
 {
+    if (remove_fraction < 0. || remove_fraction > 1.)
+        throw IException(QString("DeadTreeList::remove: invalid remove_fraction (allowed [0, 1]): %1").arg(remove_fraction));
+
     int removed = 0;
     QSet<ResourceUnit*> to_pack;
     for (auto &dt : mDeadTrees) {
+        if (!dt || !dt->species())
+            continue;
         // find resource unit:
         QPointF coord(QPointF(dt->x(), dt->y()));
         ResourceUnit *ru = GlobalSettings::instance()->model()->ru(coord);
         if (ru && ru->snag()) {
-            for (auto &d : ru->snag()->deadTrees())
-                if ( &d == dt) {
-                    d.setToBeRemoved();
+            for (auto &d : ru->snag()->deadTrees()) {
+                if (&d == dt && d.species()) {
+                    ru->snag()->removeDeadTree(d, remove_fraction, ru->soil());
                     to_pack.insert(ru);
                     ++removed;
+                    break;
                 }
-
+            }
         }
-
     }
     for (auto ru : to_pack) {
         ru->snag()->packDeadTreeList();
         ru->snag()->updateTotals();
     }
+    mDeadTrees.clear();
 
     return removed;
 }
