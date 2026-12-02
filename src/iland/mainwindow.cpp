@@ -1564,6 +1564,18 @@ void MainWindow::paintFON(QPainter &painter, QRect rect)
                 max_val = min_val + 1;
         }
 
+        if (shading) {
+            // hillshade as background if shading is active
+            for (iy=0;iy<domGrid->sizeY();iy++) {
+                for (ix=0;ix<domGrid->sizeX();ix++) {
+                    QPoint p(ix,iy);
+                    fill_color = Colors::shadeColor(Qt::white, domGrid->cellCenterPoint(p), mRemoteControl.model()->dem());
+                    QRect r = vp.toScreen(domGrid->cellRect(p));
+                    painter.fillRect(r, fill_color);
+                }
+            }
+        }
+
         while ((tree = treelist.next())) {
             if ( !vp.isVisible(treelist.currentRU()->boundingBox()) ) {
                 continue;
