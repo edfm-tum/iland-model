@@ -1,0 +1,43 @@
+---
+title: "Save the date: 1st International iLand User Conference 2027 (Sept 29 – Oct 1, Berchtesgaden, Germany)"
+date: "2026-12-03"
+author: "The iLand Organizing Team"
+image: "/img/iland-conference-2027-banner.jpg"
+---
+
+<img src="/img/iland-conference-2027-banner.jpg" alt="1st International iLand User Conference 2027 — Berchtesgaden National Park, Germany, September 29 – October 1, 2027, Haus der Berge" class="img-fluid rounded mb-4" />
+
+Dear iLand community,
+
+Responding to popular demand and the growing global adoption of the model, we are delighted to announce the **1st International iLand User Conference**, taking place from **September 29 to October 1, 2027** at the **Haus der Berge** in Berchtesgaden National Park, Germany.
+
+Over the past decade, iLand, the individual-based forest landscape and disturbance model, has evolved into a widely applied tool for simulating forest dynamics, natural disturbances, and management across continents. This conference will bring together users, modelers, and core developers from around the world to connect in person, exchange experience, learn from each other, and jointly shape the future of iLand.
+
+## Conference highlights
+
+* **Connect & network:** Meet iLand modelers from around the globe. Build new cross-site collaborations and joint research initiatives.
+* **Showcase your work:** Present your research through plenary talks, flash talks, and poster presentations covering model applications, evaluations, and development.
+* **Community tools & shared data:** Learn about the cool data sets and tools others from the community have built!
+* **Future developments & roadmap:** Get first-hand insights into recent and upcoming model developments and join discussions on future priorities for iLand.
+* **Excursion:** Explore the mountain forests and disturbance dynamics of Berchtesgaden National Park and compare simulations to reality during a half-day field trip.
+
+## Preliminary format & schedule (2.5 Days)
+
+* **Wednesday, Sept 29 (from 14:00):** Conference welcome, state of the model address, and flash-talks on *"Who is doing what with iLand?"*, followed by an informal icebreaker.
+* **Thursday, Sept 30:** Full-day scientific and technical sessions, dedicated poster session, community breakout discussions, and conference dinner.
+* **Friday, Oct 1:** Morning collaborative working groups and roadmap synthesis, followed by an afternoon field excursion in Berchtesgaden National Park.
+
+## Key Details at a Glance
+
+* **Dates:** September 29 – October 1, 2027 (Starts Wednesday at 14:00, ends Friday 17:00)
+* **Location:** Haus der Berge, Berchtesgaden National Park, Bavaria, Germany
+* **Hosts:** Technical University of Munich (TUM) & Berchtesgaden National Park
+* **Target Audience:** All current and prospective iLand users, PhD students, postdocs, and PIs.
+
+Call for abstracts, registration details, and logistical information will follow in early 2027.
+
+Please mark these dates in your calendar! We look forward to welcoming you to the Bavarian Alps in autumn 2027!
+
+The iLand Organizing Team
+
+<https://iland-model.org>
