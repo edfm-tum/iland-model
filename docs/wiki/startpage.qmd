@@ -7,6 +7,17 @@ pagetitle: "iLand"
   <span>iLand - the individual-based forest landscape and disturbance model</span>
 </h2>
 
+<div class="conference-banner">
+  <a href="../blog/blogpost63-iland-user-conference-2027.html" class="conference-banner-link">
+    <img src="/img/iland-conference-2027-badge.png" alt="iLand User Conference 2027" class="conference-banner-badge" />
+    <span class="conference-banner-text">
+      <span class="conference-banner-title">iLand User Conference 2027!</span>
+      <span class="conference-banner-meta">Save the date: Sept 29 – Oct 1, 2027 · Berchtesgaden National Park, Germany</span>
+    </span>
+    <span class="conference-banner-cta">Details <i class="bi bi-chevron-right"></i></span>
+  </a>
+</div>
+
 <div class="quick-links-row">
   <span class="quick-links-label">Quick links:</span>
   <a href="../hub.html" class="quick-link-btn"><i class="bi bi-chevron-right"></i> Docs</a>
