@@ -31,6 +31,14 @@ public:
 
 };
 
+class ABEStandRemovalDetailOut : public Output
+{
+public:
+    ABEStandRemovalDetailOut();
+    virtual void exec();
+    virtual void setup();
+};
+
 
 } // namespace
 

@@ -76,7 +76,7 @@ StandGridOut::StandGridOut()
                    "The 'snag_volume_m3' column reports the stem volume of individually tracked standing dead trees (requires carbon cycle and 'swdDBHSingle').");
 
     columns() << OutputColumn::year()
-              << OutputColumn("stand_id", "ID of the stand polygon in the stand grid", OutInteger)
+              << OutputColumn("standid", "ID of the stand polygon in the stand grid", OutInteger)
               << OutputColumn::species()
               << OutputColumn("area_ha", "stockable forest area of the stand polygon (in ha)", OutDouble)
               << OutputColumn("count_ha", "tree count (living, >4m height) per ha", OutDouble)
@@ -152,7 +152,7 @@ void StandGridOut::exec()
     DebugTimer timer("StandGridOut::exec");
 
     std::vector<StandAgg> stands;
-    QHash<int, int> standIndexMap; // stand_id -> index in stands, or -1 if excluded by mFilter
+    QHash<int, int> standIndexMap; // standid -> index in stands, or -1 if excluded by mFilter
 
     auto resolveStandIdx = [&](int sid) -> int {
         if (sid < 0)
@@ -314,7 +314,7 @@ void StandGridOut::exec()
         }
     }
 
-    // Sort stands deterministically by stand_id and emit per-species rows
+    // Sort stands deterministically by standid and emit per-species rows
     std::sort(stands.begin(), stands.end(), [](const StandAgg &a, const StandAgg &b) {
         return a.standId < b.standId;
     });

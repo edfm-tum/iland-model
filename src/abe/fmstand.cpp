@@ -502,17 +502,19 @@ void FMStand::notifyTreeRemoval(Tree *tree, int reason)
             else
                 mThinningHarvest += removed_volume;
         }
+        ForestManagementEngine::instance()->recordHarvestDetail(this, tree, HarvestType::Harvest);
     }
     if (r==Tree::TreeDisturbance) {
         // if we have an active salvage activity, then store
         mDisturbed += removed_volume;
         // check if we have an (active) salvage activity; both the activity flags and the stand flags need to be "enabled"
-        if (mSTP->salvageActivity() && mSTP->salvageActivity()->standFlags().enabled() && mSTP->salvageActivity()->standFlags(this).enabled() ) {
+        if (mSTP && mSTP->salvageActivity() && mSTP->salvageActivity()->standFlags().enabled() && mSTP->salvageActivity()->standFlags(this).enabled() ) {
             if (mSTP->salvageActivity()->evaluateRemove(tree)) {
                 mSalvaged += removed_volume;
                 tree->setIsHarvested(); // set the flag that the tree is removed from the forest
                 // the last executed activity is the salvage activity...
                 setLastExecution(mSTP->salvageActivity()->index());
+                ForestManagementEngine::instance()->recordHarvestDetail(this, tree, HarvestType::Salvage);
             }
         }
 

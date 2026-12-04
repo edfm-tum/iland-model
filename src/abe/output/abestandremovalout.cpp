@@ -23,6 +23,11 @@
 #include "fmstand.h"
 #include "fmunit.h"
 #include "scheduler.h"
+#include "species.h"
+
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace ABE {
 
@@ -65,6 +70,75 @@ void ABEStandRemovalOut::exec()
 }
 
 void ABEStandRemovalOut::setup()
+{
+
+}
+
+ABEStandRemovalDetailOut::ABEStandRemovalDetailOut()
+{
+    setName("Detailed annual harvests on stand level by species and diameter class.", "abeStandRemovalDetail");
+    setDescription("This output provides realized annual timber harvests per stand polygon, species, and harvest type " \
+                   "(regular harvest 'H' and salvage harvest 'S'). Counts and volumes are reported per hectare of stand area. " \
+                   "The seven diameter-class columns hold harvested volume within each 10 cm DBH class and sum to the total harvested volume.");
+    columns() << OutputColumn::year()
+              << OutputColumn("standid", "unique identifier of the forest stand", OutInteger)
+              << OutputColumn("area", "total area of the forest stand (ha)", OutDouble)
+              << OutputColumn::species()
+              << OutputColumn("type", "harvest type: 'H' regular harvest, 'S' salvage harvest", OutString)
+              << OutputColumn("count", "number of harvested trees (N/ha)", OutDouble)
+              << OutputColumn("vol_0_10", "harvested timber volume of trees with dbh < 10 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_10_20", "harvested timber volume of trees with 10 <= dbh < 20 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_20_30", "harvested timber volume of trees with 20 <= dbh < 30 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_30_40", "harvested timber volume of trees with 30 <= dbh < 40 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_40_50", "harvested timber volume of trees with 40 <= dbh < 50 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_50_60", "harvested timber volume of trees with 50 <= dbh < 60 cm (m3/ha)", OutDouble)
+              << OutputColumn("vol_60plus", "harvested timber volume of trees with dbh >= 60 cm (m3/ha)", OutDouble);
+}
+
+void ABEStandRemovalDetailOut::exec()
+{
+    const auto &details = ForestManagementEngine::instance()->harvestDetails();
+    if (details.empty())
+        return;
+
+    using EntryPtr = const std::pair<const HarvestDetailKey, HarvestDetailData> *;
+    std::vector<EntryPtr> rows;
+    rows.reserve(details.size());
+    for (const auto &kv : details) {
+        if (kv.second.count > 0 && kv.second.stand && kv.second.species && kv.second.stand->area() > 0.)
+            rows.push_back(&kv);
+    }
+
+    std::sort(rows.begin(), rows.end(), [](EntryPtr a, EntryPtr b) {
+        if (a->first.standId != b->first.standId)
+            return a->first.standId < b->first.standId;
+        const QString &spA = a->second.species->id();
+        const QString &spB = b->second.species->id();
+        if (spA != spB)
+            return spA < spB;
+        return static_cast<uint8_t>(a->first.type) < static_cast<uint8_t>(b->first.type);
+    });
+
+    const int year = currentYear();
+    for (EntryPtr row : rows) {
+        const HarvestDetailKey &key = row->first;
+        const HarvestDetailData &data = row->second;
+        const double area = data.stand->area();
+        const double inv_area = 1.0 / area;
+
+        *this << year
+              << key.standId
+              << area
+              << data.species->id()
+              << (key.type == HarvestType::Harvest ? QStringLiteral("H") : QStringLiteral("S"))
+              << static_cast<double>(data.count) * inv_area;
+        for (int c = 0; c < HarvestDetailData::NDbhClasses; ++c)
+            *this << data.volumeByDbh[c] * inv_area;
+        writeRow();
+    }
+}
+
+void ABEStandRemovalDetailOut::setup()
 {
 
 }

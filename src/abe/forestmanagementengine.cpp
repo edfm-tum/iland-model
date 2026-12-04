@@ -20,6 +20,7 @@
 #include "abe_global.h"
 #include "globalsettings.h"
 
+#include <algorithm>
 #include <utility>
 
 
@@ -51,6 +52,7 @@
 #include "outputmanager.h"
 
 #include "tree.h"
+#include "species.h"
 #include "resourceunit.h"
 
 
@@ -123,6 +125,7 @@ void ForestManagementEngine::reset()
     mStandLayoutChanged = false;
 
     // These need to be called on a "clean slate" engine
+    clearHarvestDetails();
     setupOutputs();
     FMStand::clearAllProperties();
 }
@@ -177,6 +180,7 @@ void ForestManagementEngine::finalizeRun()
     for (FMStand *stand : std::as_const(mStands)) {
         stand->resetHarvestCounter();
     }
+    clearHarvestDetails();
 
     //
     if (mStandLayoutChanged) {
@@ -206,12 +210,15 @@ void ForestManagementEngine::finalizeRun()
 
 void ForestManagementEngine::setupOutputs()
 {
-    if (GlobalSettings::instance()->outputManager()->find("abeUnit"))
-        return; // already set up
-    GlobalSettings::instance()->outputManager()->addOutput(new UnitOut);
-    GlobalSettings::instance()->outputManager()->addOutput(new ABEStandOut);
-    GlobalSettings::instance()->outputManager()->addOutput(new ABEStandDetailsOut);
-    GlobalSettings::instance()->outputManager()->addOutput(new ABEStandRemovalOut);
+    OutputManager *om = GlobalSettings::instance()->outputManager();
+    if (!om->find("abeUnit")) {
+        om->addOutput(new UnitOut);
+        om->addOutput(new ABEStandOut);
+        om->addOutput(new ABEStandDetailsOut);
+        om->addOutput(new ABEStandRemovalOut);
+        om->addOutput(new ABEStandRemovalDetailOut);
+    }
+    mRemovalDetailOut = om->find("abeStandRemovalDetail");
 }
 
 void ForestManagementEngine::runJavascript(bool after_processing)
@@ -668,6 +675,7 @@ void ForestManagementEngine::initialize()
 
 void ForestManagementEngine::clear()
 {
+    clearHarvestDetails();
     qDeleteAll(mStands); // delete the stands
     mStands.clear();
     qDeleteAll(mUnits); // deletes the units
@@ -789,6 +797,7 @@ void ForestManagementEngine::yearEnd()
     // run ABEStand and StandRemoval in any case.
     GlobalSettings::instance()->outputManager()->execute("abeStand");
     GlobalSettings::instance()->outputManager()->execute("abeStandRemoval");
+    GlobalSettings::instance()->outputManager()->execute("abeStandRemovalDetail");
 
 
     finalizeRun();
@@ -947,6 +956,31 @@ void ForestManagementEngine::notifyTreeRemoval(Tree *tree, int reason)
     else
         if (FMSTP::verbose())
             qDebug() << "ForestManagementEngine::notifyTreeRemoval(): tree not on a stand (unmanaged?) at (metric coords): " << tree->position() << "ID:" << tree->id();
+}
+
+void ForestManagementEngine::recordHarvestDetail(const FMStand *stand, const Tree *tree, HarvestType type)
+{
+    if (!mRemovalDetailOut || !mRemovalDetailOut->isEnabled())
+        return;
+    if (!stand || !tree || !tree->species())
+        return;
+
+    const Species *sp = tree->species();
+    const int cls = std::clamp(static_cast<int>(tree->dbh()) / 10, 0, HarvestDetailData::NDbhClasses - 1);
+    const HarvestDetailKey key{ stand->id(), sp->index(), type };
+
+    QMutexLocker locker(&mHarvestDetailMutex);
+    HarvestDetailData &entry = mHarvestDetails[key];
+    entry.stand = stand;
+    entry.species = sp;
+    entry.count++;
+    entry.volumeByDbh[cls] += tree->volume();
+}
+
+void ForestManagementEngine::clearHarvestDetails()
+{
+    QMutexLocker locker(&mHarvestDetailMutex);
+    mHarvestDetails.clear();
 }
 
 bool ForestManagementEngine::notifyBarkbeetleAttack(const ResourceUnit *ru, const double generations, int n_infested_px)

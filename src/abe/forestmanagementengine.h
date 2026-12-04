@@ -19,14 +19,20 @@
 #ifndef FORESTMANAGEMENTENGINE_H
 #define FORESTMANAGEMENTENGINE_H
 #include <QMultiMap>
+#include <QMutex>
 #include <QVector>
 #include <QJSValue>
+#include <array>
+#include <cstdint>
+#include <map>
 
 #include "abegrid.h"
 
 class QJSEngine; // forward
 class MapGrid; // forward
+class Output; // forward
 class ResourceUnit; // forward
+class Species; // forward
 class Tree; // forward
 
 
@@ -39,6 +45,30 @@ class Agent; // forward
 class AgentType; // forward
 class FomeScript; // forward
 class Activity; // forward
+
+enum class HarvestType : uint8_t {
+    Harvest = 0, // 'H' - regular harvest
+    Salvage = 1  // 'S' - salvage harvest
+};
+
+struct HarvestDetailKey {
+    int standId;
+    int speciesIndex;
+    HarvestType type;
+    bool operator<(const HarvestDetailKey &o) const {
+        if (standId != o.standId) return standId < o.standId;
+        if (speciesIndex != o.speciesIndex) return speciesIndex < o.speciesIndex;
+        return static_cast<uint8_t>(type) < static_cast<uint8_t>(o.type);
+    }
+};
+
+struct HarvestDetailData {
+    static constexpr int NDbhClasses = 7; // 0-10, 10-20, 20-30, 30-40, 40-50, 50-60, >=60 cm
+    const FMStand *stand = nullptr;
+    const Species *species = nullptr;
+    int count = 0;
+    std::array<double, NDbhClasses> volumeByDbh{}; // raw m3 on stand; scaled by 1/area on output
+};
 
 /// the ForestManagementEngine is the container for the agent based forest management engine.
 class ForestManagementEngine
@@ -115,6 +145,10 @@ public:
 
     /// called by iLand for every tree that is removed/harvested/died due to disturbance.
     void notifyTreeRemoval(Tree* tree, int reason);
+    /// record harvested tree details (called from FMStand::notifyTreeRemoval).
+    void recordHarvestDetail(const FMStand *stand, const Tree *tree, HarvestType type);
+    const std::map<HarvestDetailKey, HarvestDetailData> &harvestDetails() const { return mHarvestDetails; }
+    void clearHarvestDetails();
     /// called when bark beetle are likely going to spread
     bool notifyBarkbeetleAttack(const ResourceUnit *ru, const double generations, int n_infested_px);
 
@@ -182,6 +216,11 @@ private:
     bool mEnabled; ///< active or paused
     bool mStandLayoutChanged;
     QString mLastErrorMessage;
+
+    // detailed annual harvest stats (stand x species x harvest type x DBH classes)
+    std::map<HarvestDetailKey, HarvestDetailData> mHarvestDetails;
+    QMutex mHarvestDetailMutex;
+    const Output *mRemovalDetailOut = nullptr;
 
     //
     friend class UnitOut;
