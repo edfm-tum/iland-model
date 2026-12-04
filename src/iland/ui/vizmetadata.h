@@ -54,6 +54,11 @@ struct VizSpec
     bool enabled = true;
     bool allowPercentToggle = false;
     bool fillMissingYears = false;
+    bool allowDecadeToggle = false;
+    bool scaleByLandscapeArea = false;
+    bool defaultFirstSeriesOnly = false;
+    bool showMedianLine = false;
+    double maxLineGap = 0.0;
 
     QString x = "year";
     QString xLabel;
@@ -106,12 +111,21 @@ struct VizBoxPoint
     int count = 0;
 };
 
+struct VizBoxSeriesData
+{
+    QString key;
+    QString label;
+    QColor color;
+    QVector<VizBoxPoint> boxes;
+};
+
 struct VizChartData
 {
     QVector<double> xValues;
     QStringList xTickLabels;
     QVector<VizSeriesData> series;
     QVector<VizBoxPoint> boxes;
+    QVector<VizBoxSeriesData> boxSeries;
     QString xAxisTitle;
     QString yAxisTitle;
     QString errorMessage;
@@ -204,6 +218,7 @@ public:
     QSet<QString> availableTables() const;
     QStringList tableColumns(const QString &tableName) const;
     QString runInfoText() const;
+    double landscapeAreaHa() const;
 
     QPair<QString, QColor> resolveSpecies(const QString &speciesId);
     QColor resolveSeriesColor(const VizSpec &spec, const QString &key, int seriesIndex, const QString &explicitColor = QString());
@@ -211,7 +226,7 @@ public:
 
     QVector<VizFilterOption> fetchFilterOptions(const VizSpec &spec, const QString &filterCol);
     VizChartData fetchChartData(const VizSpec &spec, int metricIndex, const QMap<QString, QVariant> &filterValues,
-                                bool normalizePercent, int liveCompletedYearHint = -1);
+                                bool normalizePercent, bool aggregateByDecade = false, int liveCompletedYearHint = -1);
 
     QVector<int> fetchSpatialYears(const VizSpec &spec);
     QPair<double, double> fetchSpatialGlobalRange(const VizSpec &spec, int metricIndex, const QString &speciesFilter);

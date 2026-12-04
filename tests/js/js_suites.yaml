@@ -75,7 +75,7 @@ tests:
       modules.barkbeetle.referenceClimate.tableName: climate_valley
       modules.barkbeetle.onAfterBarkbeetle: onBBDone()
   - id: js_standgrid_custom_map
-    description: "Globals.useSpecialMapForOutputs() with custom Map including stand_id=0 and stand_id=10 in standgrid output."
+    description: "Globals.useSpecialMapForOutputs() with custom Map including standid=0 and standid=10 in standgrid output."
     project: ../fixtures/bgd_mini/project.xml
     years: 2
     script: test_standgrid_custom_map.js
@@ -87,14 +87,14 @@ tests:
       - name: custom_map_has_stand0_and_stand10_without_negatives
         query: |
           SELECT
-            COUNT(DISTINCT stand_id) AS n_stands,
-            MIN(stand_id) AS min_id,
-            MAX(stand_id) AS max_id,
+            COUNT(DISTINCT standid) AS n_stands,
+            MIN(standid) AS min_id,
+            MAX(standid) AS max_id,
             SUM(CASE WHEN year = 0 THEN 1 ELSE 0 END) AS y0_rows,
-            SUM(CASE WHEN year = 2 AND stand_id = 0 THEN 1 ELSE 0 END) AS s0_y2_rows,
-            SUM(CASE WHEN year = 2 AND stand_id = 10 THEN 1 ELSE 0 END) AS s10_y2_rows,
-            MAX(CASE WHEN stand_id = 0 THEN area_ha END) AS s0_area,
-            MAX(CASE WHEN stand_id = 10 THEN area_ha END) AS s10_area
+            SUM(CASE WHEN year = 2 AND standid = 0 THEN 1 ELSE 0 END) AS s0_y2_rows,
+            SUM(CASE WHEN year = 2 AND standid = 10 THEN 1 ELSE 0 END) AS s10_y2_rows,
+            MAX(CASE WHEN standid = 0 THEN area_ha END) AS s0_area,
+            MAX(CASE WHEN standid = 10 THEN area_ha END) AS s10_area
           FROM standgrid
         expect: >-
           row['n_stands'] == 2

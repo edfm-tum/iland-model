@@ -104,6 +104,7 @@ private:
     void clearAndResetChart();
     void flushChartLayout();
     void updateLegendHeader(const VizSpec *spec, const QString &subtitle = QString());
+    void applyDefaultSeriesVisibility(const VizSpec &spec, const VizChartData &data);
     void populateChartLegend(const VizSpec &spec, const VizChartData &data);
     void showEmptyChartState(const VizSpec *spec, const QString &chartTitle,
                              const QString &hoverError = QString(), bool clearLegendList = true);
@@ -141,6 +142,7 @@ private:
     QPair<double, double> mCachedGlobalRange = qMakePair(0.0, 1.0);
     bool mGlobalRangeValid = false;
     QHash<QString, QSet<QString>> mHiddenSeriesByViz;
+    QSet<QString> mInitializedDefaultHiddenViz;
     QString mActiveLegendSignature;
     QString mPinnedChartReadout;
     bool mManualRangeSeeded = false;
@@ -184,6 +186,8 @@ private:
     QLabel *mSecondaryLabel = nullptr;
     QComboBox *mSecondaryCombo = nullptr;
     QString mSecondaryFilterCol;
+    QLabel *mPeriodLabel = nullptr;
+    QComboBox *mPeriodCombo = nullptr;
     QCheckBox *mPercentCheck = nullptr;
     QLabel *mPaletteLabel = nullptr;
     QComboBox *mPaletteCombo = nullptr;

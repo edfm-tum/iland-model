@@ -1,0 +1,238 @@
+tests:
+  - id: abe_removal_detail_regular
+    description: >-
+      Verify abeStandRemovalDetail determinism, DBH-class sum equality with
+      abeStandRemoval, and exact per-species, per-DBH-class match with landscape_removed
+      for regular ABE harvests (type = 'H').
+    project: ../fixtures/bgd_mini/project_abe.xml
+    years: 5
+    check_determinism: true
+    params:
+      output.abeStandRemovalDetail.enabled: true
+      output.landscape_removed.enabled: true
+      output.landscape_removed.includeHarvest: true
+      output.landscape_removed.includeNatural: false
+      output.landscape_removed.dbhClasses: "10,20,30,40,50,60"
+    assertions:
+      - name: has_regular_harvest_rows_only
+        query: |
+          SELECT
+            COUNT(*) AS n_rows,
+            SUM(CASE WHEN type = 'H' THEN 1 ELSE 0 END) AS n_h,
+            SUM(CASE WHEN type != 'H' THEN 1 ELSE 0 END) AS n_other,
+            MIN(count) AS min_count,
+            MIN(vol_0_10) AS min_v0,
+            MIN(vol_10_20) AS min_v1,
+            MIN(vol_20_30) AS min_v2,
+            MIN(vol_30_40) AS min_v3,
+            MIN(vol_40_50) AS min_v4,
+            MIN(vol_50_60) AS min_v5,
+            MIN(vol_60plus) AS min_v6
+          FROM abeStandRemovalDetail
+        expect: >-
+          row['n_rows'] > 0
+          and row['n_h'] == row['n_rows']
+          and row['n_other'] == 0
+          and row['min_count'] > 0
+          and min(row['min_v0'], row['min_v1'], row['min_v2'], row['min_v3'], row['min_v4'], row['min_v5'], row['min_v6']) >= 0.0
+
+      - name: dbh_class_sum_matches_abestandremoval
+        query: |
+          SELECT
+            r.year,
+            r.standid,
+            ABS(COALESCE(d.sum_vol, 0.0) - (r.volumeThinning + r.volumeFinal)) AS diff_vol,
+            (SELECT COUNT(*) FROM (SELECT DISTINCT year, standid FROM abeStandRemovalDetail WHERE type = 'H')) AS n_detail_groups
+          FROM abeStandRemoval r
+          LEFT JOIN (
+            SELECT
+              year,
+              standid,
+              SUM(vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) AS sum_vol
+            FROM abeStandRemovalDetail
+            WHERE type = 'H'
+            GROUP BY year, standid
+          ) d ON d.year = r.year AND d.standid = r.standid
+          WHERE r.volumeThinning + r.volumeFinal > 0
+        expect: >-
+          n > 0
+          and rows[0]['n_detail_groups'] == n
+          and all(r['diff_vol'] < 1e-6 for r in rows)
+
+      - name: matches_landscape_removed_by_species_and_dbh_class
+        query: |
+          SELECT
+            d.year,
+            d.species,
+            ABS(d.n_tot - COALESCE(l.n_tot, 0.0)) AS diff_n,
+            ABS(d.v0 - COALESCE(l.v0, 0.0)) AS diff_v0,
+            ABS(d.v1 - COALESCE(l.v1, 0.0)) AS diff_v1,
+            ABS(d.v2 - COALESCE(l.v2, 0.0)) AS diff_v2,
+            ABS(d.v3 - COALESCE(l.v3, 0.0)) AS diff_v3,
+            ABS(d.v4 - COALESCE(l.v4, 0.0)) AS diff_v4,
+            ABS(d.v5 - COALESCE(l.v5, 0.0)) AS diff_v5,
+            ABS(d.v6 - COALESCE(l.v6, 0.0)) AS diff_v6,
+            (SELECT COUNT(*) FROM (SELECT DISTINCT year, species FROM landscape_removed WHERE reason = 'H')) AS n_lr_groups
+          FROM (
+            SELECT
+              year,
+              species,
+              SUM(count * area) AS n_tot,
+              SUM(vol_0_10 * area) AS v0,
+              SUM(vol_10_20 * area) AS v1,
+              SUM(vol_20_30 * area) AS v2,
+              SUM(vol_30_40 * area) AS v3,
+              SUM(vol_40_50 * area) AS v4,
+              SUM(vol_50_60 * area) AS v5,
+              SUM(vol_60plus * area) AS v6
+            FROM abeStandRemovalDetail
+            WHERE type = 'H'
+            GROUP BY year, species
+          ) d
+          LEFT JOIN (
+            SELECT
+              year,
+              species,
+              SUM(count) AS n_tot,
+              SUM(CASE WHEN dbh_class = 0 THEN volume_m3 ELSE 0.0 END) AS v0,
+              SUM(CASE WHEN dbh_class = 1 THEN volume_m3 ELSE 0.0 END) AS v1,
+              SUM(CASE WHEN dbh_class = 2 THEN volume_m3 ELSE 0.0 END) AS v2,
+              SUM(CASE WHEN dbh_class = 3 THEN volume_m3 ELSE 0.0 END) AS v3,
+              SUM(CASE WHEN dbh_class = 4 THEN volume_m3 ELSE 0.0 END) AS v4,
+              SUM(CASE WHEN dbh_class = 5 THEN volume_m3 ELSE 0.0 END) AS v5,
+              SUM(CASE WHEN dbh_class = 6 THEN volume_m3 ELSE 0.0 END) AS v6
+            FROM landscape_removed
+            WHERE reason = 'H'
+            GROUP BY year, species
+          ) l ON l.year = d.year AND l.species = d.species
+        expect: >-
+          n > 0
+          and rows[0]['n_lr_groups'] == n
+          and all(
+            r['diff_n'] < 1e-6
+            and max(r['diff_v0'], r['diff_v1'], r['diff_v2'], r['diff_v3'], r['diff_v4'], r['diff_v5'], r['diff_v6']) < 1e-6
+            for r in rows
+          )
+
+  - id: abe_removal_detail_salvage
+    description: >-
+      Verify abeStandRemovalDetail captures both regular harvests ('H') and wind-disturbance
+      salvage harvests ('S') cleanly, matching abeStandRemoval and landscape_removed per DBH class.
+    project: ../fixtures/bgd_mini/project_abe.xml
+    years: 5
+    check_determinism: true
+    params:
+      model.world.timeEventsEnabled: true
+      model.world.timeEventsFile: wind_y2.csv
+      modules.wind.enabled: true
+      modules.wind.triggeredByTimeEvent: true
+      model.management.abe.file: abe/abe_stp_salvage.js
+      output.abeStandRemovalDetail.enabled: true
+      output.landscape_removed.enabled: true
+      output.landscape_removed.includeHarvest: true
+      output.landscape_removed.includeNatural: false
+      output.landscape_removed.dbhClasses: "10,20,30,40,50,60"
+    assertions:
+      - name: has_both_harvest_and_salvage_rows
+        query: |
+          SELECT
+            SUM(CASE WHEN type = 'H' THEN 1 ELSE 0 END) AS n_h,
+            SUM(CASE WHEN type = 'S' THEN 1 ELSE 0 END) AS n_s,
+            SUM(CASE WHEN type NOT IN ('H', 'S') THEN 1 ELSE 0 END) AS n_other,
+            MIN(count) AS min_count
+          FROM abeStandRemovalDetail
+        expect: "row['n_h'] > 0 and row['n_s'] > 0 and row['n_other'] == 0 and row['min_count'] > 0"
+
+      - name: matches_abestandremoval_both_types
+        query: |
+          SELECT
+            r.year,
+            r.standid,
+            ABS(COALESCE(dh.sum_vol, 0.0) - (r.volumeThinning + r.volumeFinal)) AS diff_h,
+            ABS(COALESCE(ds.sum_vol, 0.0) - r.volumeSalvaged) AS diff_s,
+            (SELECT COUNT(*) FROM (SELECT DISTINCT year, standid FROM abeStandRemovalDetail WHERE type = 'H')) AS n_dh,
+            (SELECT COUNT(*) FROM abeStandRemoval WHERE volumeThinning + volumeFinal > 0) AS n_rh,
+            (SELECT COUNT(*) FROM (SELECT DISTINCT year, standid FROM abeStandRemovalDetail WHERE type = 'S')) AS n_ds,
+            (SELECT COUNT(*) FROM abeStandRemoval WHERE volumeSalvaged > 0) AS n_rs
+          FROM abeStandRemoval r
+          LEFT JOIN (
+            SELECT
+              year,
+              standid,
+              SUM(vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) AS sum_vol
+            FROM abeStandRemovalDetail
+            WHERE type = 'H'
+            GROUP BY year, standid
+          ) dh ON dh.year = r.year AND dh.standid = r.standid
+          LEFT JOIN (
+            SELECT
+              year,
+              standid,
+              SUM(vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) AS sum_vol
+            FROM abeStandRemovalDetail
+            WHERE type = 'S'
+            GROUP BY year, standid
+          ) ds ON ds.year = r.year AND ds.standid = r.standid
+          WHERE r.volumeThinning + r.volumeFinal > 0 OR r.volumeSalvaged > 0
+        expect: >-
+          n > 0
+          and rows[0]['n_dh'] == rows[0]['n_rh']
+          and rows[0]['n_ds'] == rows[0]['n_rs']
+          and all(r['diff_h'] < 1e-6 and r['diff_s'] < 1e-6 for r in rows)
+
+      - name: matches_landscape_removed_harvest_and_salvage_by_dbh_class
+        query: |
+          SELECT
+            d.year,
+            d.species,
+            d.type,
+            ABS(d.n_tot - COALESCE(l.n_tot, 0.0)) AS diff_n,
+            ABS(d.v0 - COALESCE(l.v0, 0.0)) AS diff_v0,
+            ABS(d.v1 - COALESCE(l.v1, 0.0)) AS diff_v1,
+            ABS(d.v2 - COALESCE(l.v2, 0.0)) AS diff_v2,
+            ABS(d.v3 - COALESCE(l.v3, 0.0)) AS diff_v3,
+            ABS(d.v4 - COALESCE(l.v4, 0.0)) AS diff_v4,
+            ABS(d.v5 - COALESCE(l.v5, 0.0)) AS diff_v5,
+            ABS(d.v6 - COALESCE(l.v6, 0.0)) AS diff_v6,
+            (SELECT COUNT(*) FROM (SELECT DISTINCT year, species, reason FROM landscape_removed WHERE reason IN ('H', 'S'))) AS n_lr_groups
+          FROM (
+            SELECT
+              year,
+              species,
+              type,
+              SUM(count * area) AS n_tot,
+              SUM(vol_0_10 * area) AS v0,
+              SUM(vol_10_20 * area) AS v1,
+              SUM(vol_20_30 * area) AS v2,
+              SUM(vol_30_40 * area) AS v3,
+              SUM(vol_40_50 * area) AS v4,
+              SUM(vol_50_60 * area) AS v5,
+              SUM(vol_60plus * area) AS v6
+            FROM abeStandRemovalDetail
+            GROUP BY year, species, type
+          ) d
+          LEFT JOIN (
+            SELECT
+              year,
+              species,
+              reason,
+              SUM(count) AS n_tot,
+              SUM(CASE WHEN dbh_class = 0 THEN volume_m3 ELSE 0.0 END) AS v0,
+              SUM(CASE WHEN dbh_class = 1 THEN volume_m3 ELSE 0.0 END) AS v1,
+              SUM(CASE WHEN dbh_class = 2 THEN volume_m3 ELSE 0.0 END) AS v2,
+              SUM(CASE WHEN dbh_class = 3 THEN volume_m3 ELSE 0.0 END) AS v3,
+              SUM(CASE WHEN dbh_class = 4 THEN volume_m3 ELSE 0.0 END) AS v4,
+              SUM(CASE WHEN dbh_class = 5 THEN volume_m3 ELSE 0.0 END) AS v5,
+              SUM(CASE WHEN dbh_class = 6 THEN volume_m3 ELSE 0.0 END) AS v6
+            FROM landscape_removed
+            WHERE reason IN ('H', 'S')
+            GROUP BY year, species, reason
+          ) l ON l.year = d.year AND l.species = d.species AND l.reason = d.type
+        expect: >-
+          n > 0
+          and rows[0]['n_lr_groups'] == n
+          and all(
+            r['diff_n'] < 1e-6
+            and max(r['diff_v0'], r['diff_v1'], r['diff_v2'], r['diff_v3'], r['diff_v4'], r['diff_v5'], r['diff_v6']) < 1e-6
+            for r in rows
+          )

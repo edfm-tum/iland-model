@@ -114,6 +114,23 @@ QString VizChartData::toCsv() const
         return QString();
 
     QStringList lines;
+    if (!boxSeries.isEmpty()) {
+        lines << QStringLiteral("series;category;count;min;q25;median;q75;max");
+        for (const VizBoxSeriesData &bs : boxSeries) {
+            for (const VizBoxPoint &b : bs.boxes) {
+                lines << QString("%1;%2;%3;%4;%5;%6;%7;%8")
+                             .arg(bs.label, b.categoryLabel)
+                             .arg(b.count)
+                             .arg(b.min, 0, 'g', 8)
+                             .arg(b.q25, 0, 'g', 8)
+                             .arg(b.median, 0, 'g', 8)
+                             .arg(b.q75, 0, 'g', 8)
+                             .arg(b.max, 0, 'g', 8);
+            }
+        }
+        return lines.join(QLatin1Char('\n'));
+    }
+
     if (!boxes.isEmpty()) {
         lines << QStringLiteral("category;count;min;q25;median;q75;max");
         for (const VizBoxPoint &b : boxes) {
@@ -585,6 +602,11 @@ bool VizRegistry::parseFile(const QString &filePath, const QString &sourceTag, Q
         spec.enabled = obj.value(QStringLiteral("enabled")).toBool(true);
         spec.allowPercentToggle = obj.value(QStringLiteral("allowPercentToggle")).toBool(false);
         spec.fillMissingYears = obj.value(QStringLiteral("fillMissingYears")).toBool(false);
+        spec.allowDecadeToggle = obj.value(QStringLiteral("allowDecadeToggle")).toBool(false);
+        spec.scaleByLandscapeArea = obj.value(QStringLiteral("scaleByLandscapeArea")).toBool(false);
+        spec.defaultFirstSeriesOnly = obj.value(QStringLiteral("defaultFirstSeriesOnly")).toBool(false);
+        spec.showMedianLine = obj.value(QStringLiteral("showMedianLine")).toBool(false);
+        spec.maxLineGap = obj.value(QStringLiteral("maxLineGap")).toDouble(0.0);
 
         spec.x = obj.value(QStringLiteral("x")).toString(QStringLiteral("year")).trimmed();
         spec.xLabel = obj.value(QStringLiteral("xLabel")).toString();
@@ -900,6 +922,75 @@ QString VizDataProvider::runInfoText() const
     return QString();
 }
 
+double VizDataProvider::landscapeAreaHa() const
+{
+    if (!mExternalMode) {
+        Model *m = GlobalSettings::instance()->model();
+        if (m && m->isSetup() && m->totalStockableArea() > 0.0)
+            return m->totalStockableArea();
+    }
+
+    QSqlDatabase db = database();
+    if (!db.isValid() || !db.isOpen())
+        return 0.0;
+
+    auto queryPositiveDouble = [&db](const QString &sql) -> double {
+        QSqlQuery q(db);
+        if (q.exec(sql) && q.next()) {
+            bool ok = false;
+            const double val = q.value(0).toDouble(&ok);
+            if (ok && std::isfinite(val) && val > 0.0)
+                return val;
+        }
+        return 0.0;
+    };
+
+    const QSet<QString> tables = availableTables();
+    if (tables.contains(QStringLiteral("landscape"))) {
+        const double area = queryPositiveDouble(QStringLiteral("SELECT area FROM landscape WHERE area > 0 LIMIT 1"));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("carbon"))) {
+        const double area = queryPositiveDouble(QStringLiteral("SELECT area_ha FROM carbon WHERE ru = -1 AND area_ha > 0 LIMIT 1"));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("standgrid"))) {
+        const QStringList sgCols = tableColumns(QStringLiteral("standgrid"));
+        const QString standCol = sgCols.contains(QStringLiteral("standid")) ? QStringLiteral("standid") : QStringLiteral("stand_id");
+        const double area = queryPositiveDouble(
+            QString("SELECT SUM(a) FROM (SELECT \"%1\", MAX(area_ha) AS a FROM standgrid WHERE year = (SELECT MIN(year) FROM standgrid) GROUP BY \"%1\")").arg(standCol));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("stand"))) {
+        const double area = queryPositiveDouble(
+            QStringLiteral("SELECT SUM(a) FROM (SELECT ru, MAX(area_ha) AS a FROM stand WHERE ru >= 0 AND year = (SELECT MIN(year) FROM stand WHERE ru >= 0) GROUP BY ru)"));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("abeUnit"))) {
+        const double area = queryPositiveDouble(
+            QStringLiteral("SELECT SUM(a) FROM (SELECT id, MAX(area) AS a FROM abeUnit GROUP BY id)"));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("abeStand"))) {
+        const double area = queryPositiveDouble(
+            QStringLiteral("SELECT SUM(a) FROM (SELECT standid, MAX(area) AS a FROM abeStand WHERE year = (SELECT MIN(year) FROM abeStand) GROUP BY standid)"));
+        if (area > 0.0)
+            return area;
+    }
+    if (tables.contains(QStringLiteral("carbon"))) {
+        const double area = queryPositiveDouble(
+            QStringLiteral("SELECT SUM(a) FROM (SELECT ru, MAX(area_ha) AS a FROM carbon WHERE ru >= 0 AND year = (SELECT MIN(year) FROM carbon WHERE ru >= 0) GROUP BY ru)"));
+        if (area > 0.0)
+            return area;
+    }
+    return 0.0;
+}
+
 void VizDataProvider::loadSpeciesFromInputDbPath(const QString &dbPath)
 {
     if (dbPath.isEmpty() || !QFile::exists(dbPath))
@@ -1111,12 +1202,17 @@ QVector<VizFilterOption> VizDataProvider::fetchFilterOptions(const VizSpec &spec
         return options;
     }
 
-    if (filterCol == QLatin1String("stand_id")) {
-        const bool hasArea = cols.contains(QStringLiteral("area_ha"));
+    if (filterCol == QLatin1String("standid") || filterCol == QLatin1String("stand_id")) {
+        QString areaCol;
+        if (cols.contains(QStringLiteral("area_ha")))
+            areaCol = QStringLiteral("area_ha");
+        else if (cols.contains(QStringLiteral("area")))
+            areaCol = QStringLiteral("area");
+        const bool hasArea = !areaCol.isEmpty();
         QSqlQuery q(db);
         const QString sql = hasArea
-            ? QString("SELECT stand_id, MAX(area_ha) FROM \"%1\" GROUP BY stand_id ORDER BY stand_id").arg(spec.table)
-            : QString("SELECT DISTINCT stand_id FROM \"%1\" ORDER BY stand_id").arg(spec.table);
+            ? QString("SELECT \"%1\", MAX(\"%2\") FROM \"%3\" GROUP BY \"%1\" ORDER BY \"%1\"").arg(filterCol, areaCol, spec.table)
+            : QString("SELECT DISTINCT \"%1\" FROM \"%2\" ORDER BY \"%1\"").arg(filterCol, spec.table);
 
         if (q.exec(sql)) {
             while (q.next()) {
@@ -1141,6 +1237,31 @@ QVector<VizFilterOption> VizDataProvider::fetchFilterOptions(const VizSpec &spec
                 }
                 options.append({ storedVal, label });
             }
+        }
+        return options;
+    }
+
+    if (filterCol == QLatin1String("month")) {
+        static const char *const monthNames[12] = {
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        };
+        QVector<int> months;
+        QSqlQuery q(db);
+        if (q.exec(QString("SELECT DISTINCT month FROM \"%1\" ORDER BY month").arg(spec.table))) {
+            while (q.next()) {
+                bool ok = false;
+                const int m = q.value(0).toInt(&ok);
+                if (ok && m >= 1 && m <= 12)
+                    months.append(m);
+            }
+        }
+        if (!months.isEmpty()) {
+            options.append({ QStringLiteral("growing_season"), QStringLiteral("<Growing season (Apr-Sep)>") });
+            options.append({ QStringLiteral("summer"),         QStringLiteral("<Summer (Jun-Aug)>") });
+            options.append({ QStringLiteral("all"),            QStringLiteral("<All months (Jan-Dec)>") });
+            for (int m : months)
+                options.append({ m, QLatin1String(monthNames[m - 1]) });
         }
         return options;
     }
@@ -1211,7 +1332,7 @@ double VizDataProvider::computeQuantile(const QVector<double> &sorted, double p)
 }
 
 VizChartData VizDataProvider::fetchChartData(const VizSpec &spec, int metricIndex, const QMap<QString, QVariant> &filterValues,
-                                             bool normalizePercent, int liveCompletedYearHint)
+                                             bool normalizePercent, bool aggregateByDecade, int liveCompletedYearHint)
 {
     VizChartData result;
     QSqlDatabase db = database();
@@ -1224,13 +1345,43 @@ VizChartData VizDataProvider::fetchChartData(const VizSpec &spec, int metricInde
     for (const QString &f : spec.filters)
         wrapAllowed.insert(f);
 
-    const QString sql = prepareFilterSql(spec.sql, filterValues, wrapAllowed, nullptr);
+    QMap<QString, QVariant> effectiveFilters = filterValues;
+    if (effectiveFilters.contains(QStringLiteral("month"))) {
+        const QVariant mVal = effectiveFilters.value(QStringLiteral("month"));
+        const QString mStr = mVal.toString();
+        int monthMin = 1;
+        int monthMax = 12;
+        if (mStr == QLatin1String("growing_season")) {
+            monthMin = 4;
+            monthMax = 9;
+        } else if (mStr == QLatin1String("summer")) {
+            monthMin = 6;
+            monthMax = 8;
+        } else if (mStr == QLatin1String("all")) {
+            monthMin = 1;
+            monthMax = 12;
+        } else {
+            bool ok = false;
+            const int m = mVal.toInt(&ok);
+            if (ok) {
+                monthMin = qBound(1, m, 12);
+                monthMax = monthMin;
+            }
+        }
+        effectiveFilters.insert(QStringLiteral("month_min"), monthMin);
+        effectiveFilters.insert(QStringLiteral("month_max"), monthMax);
+        static const QRegularExpression monthRangeRx(QStringLiteral(":month_(min|max)\\b"));
+        if (monthRangeRx.match(spec.sql).hasMatch())
+            wrapAllowed.remove(QStringLiteral("month"));
+    }
+
+    const QString sql = prepareFilterSql(spec.sql, effectiveFilters, wrapAllowed, nullptr);
     QSqlQuery q(db);
     if (!q.prepare(sql)) {
         result.errorMessage = QString("SQL prepare error: %1\nQuery: %2").arg(q.lastError().text(), sql);
         return result;
     }
-    bindSqlParameters(q, sql, filterValues);
+    bindSqlParameters(q, sql, effectiveFilters);
 
     if (!q.exec()) {
         result.errorMessage = QString("SQL execution error: %1\nQuery: %2").arg(q.lastError().text(), sql);
@@ -1262,6 +1413,98 @@ VizChartData VizDataProvider::fetchChartData(const VizSpec &spec, int metricInde
             return result;
         }
         result.yAxisTitle = spec.yLabel.isEmpty() ? metric.label : spec.yLabel;
+
+        auto makeBoxPoint = [](const QString &label, double catVal, QVector<double> vals) -> VizBoxPoint {
+            VizBoxPoint bp;
+            bp.categoryLabel = label;
+            bp.categoryValue = catVal;
+            if (!vals.isEmpty()) {
+                std::sort(vals.begin(), vals.end());
+                bp.count = vals.size();
+                bp.min = vals.first();
+                bp.q25 = computeQuantile(vals, 0.25);
+                bp.median = computeQuantile(vals, 0.50);
+                bp.q75 = computeQuantile(vals, 0.75);
+                bp.max = vals.last();
+            }
+            return bp;
+        };
+
+        auto formatNumericCategory = [&spec](double xv) -> QString {
+            const int catIdx = qRound(xv) - 1;
+            if (catIdx >= 0 && catIdx < spec.xCategories.size())
+                return spec.xCategories[catIdx];
+            if (std::abs(xv - qRound(xv)) < 1e-6)
+                return QString::number(qRound(xv));
+            return QString::number(xv);
+        };
+
+        if (!spec.group.isEmpty()) {
+            const int groupColIdx = rec.indexOf(spec.group);
+            if (groupColIdx < 0) {
+                result.errorMessage = QString("Group column '%1' not found in query result.").arg(spec.group);
+                return result;
+            }
+
+            QMap<QString, QMap<double, QVector<double>>> groupedBySeries;
+            QSet<double> allX;
+            while (q.next()) {
+                const QVariant xVal = q.value(xColIdx);
+                const QVariant yVal = q.value(yColIdx);
+                const QString gKey = q.value(groupColIdx).toString();
+                if (xVal.isNull() || yVal.isNull() || gKey.isEmpty())
+                    continue;
+                bool yOk = false;
+                const double y = yVal.toDouble(&yOk);
+                bool xOk = false;
+                const double xNum = xVal.toDouble(&xOk);
+                if (!yOk || !xOk || !std::isfinite(y) || !std::isfinite(xNum))
+                    continue;
+                groupedBySeries[gKey][xNum].append(y);
+                allX.insert(xNum);
+            }
+
+            if (groupedBySeries.isEmpty())
+                return result;
+
+            QVector<double> catVals;
+            QStringList catLabels;
+            if (!spec.xCategories.isEmpty() && spec.x == QLatin1String("month")) {
+                catVals.reserve(spec.xCategories.size());
+                catLabels = spec.xCategories;
+                for (int m = 1; m <= spec.xCategories.size(); ++m)
+                    catVals.append(static_cast<double>(m));
+            } else {
+                QList<double> sortedX = allX.values();
+                std::sort(sortedX.begin(), sortedX.end());
+                catVals.reserve(sortedX.size());
+                catLabels.reserve(sortedX.size());
+                for (double xv : std::as_const(sortedX)) {
+                    catVals.append(xv);
+                    catLabels.append(formatNumericCategory(xv));
+                }
+            }
+
+            result.xValues = catVals;
+            result.xTickLabels = catLabels;
+
+            QStringList seriesKeys = groupedBySeries.keys();
+            std::sort(seriesKeys.begin(), seriesKeys.end());
+            result.boxSeries.reserve(seriesKeys.size());
+            for (int pos = 0; pos < seriesKeys.size(); ++pos) {
+                const QString &gKey = seriesKeys[pos];
+                VizBoxSeriesData bs;
+                bs.key = gKey;
+                bs.label = resolveGroupLabel(spec, gKey);
+                bs.color = resolveSeriesColor(spec, gKey, pos);
+                bs.boxes.reserve(catVals.size());
+                const auto &byX = groupedBySeries.value(gKey);
+                for (int ci = 0; ci < catVals.size(); ++ci)
+                    bs.boxes.append(makeBoxPoint(catLabels[ci], catVals[ci], byX.value(catVals[ci])));
+                result.boxSeries.append(bs);
+            }
+            return result;
+        }
 
         QMap<double, QVector<double>> groupedNumeric;
         QMap<QString, QVector<double>> groupedString;
@@ -1295,57 +1538,15 @@ VizChartData VizDataProvider::fetchChartData(const VizSpec &spec, int metricInde
         if (numericCategories) {
             if (!spec.xCategories.isEmpty() && spec.x == QLatin1String("month")) {
                 // Always show months 1..12 in calendar order
-                for (int m = 1; m <= spec.xCategories.size(); ++m) {
-                    VizBoxPoint bp;
-                    bp.categoryValue = m;
-                    bp.categoryLabel = spec.xCategories[m - 1];
-                    QVector<double> vals = groupedNumeric.value(static_cast<double>(m));
-                    if (!vals.isEmpty()) {
-                        std::sort(vals.begin(), vals.end());
-                        bp.count = vals.size();
-                        bp.min = vals.first();
-                        bp.q25 = computeQuantile(vals, 0.25);
-                        bp.median = computeQuantile(vals, 0.50);
-                        bp.q75 = computeQuantile(vals, 0.75);
-                        bp.max = vals.last();
-                    }
-                    result.boxes.append(bp);
-                }
+                for (int m = 1; m <= spec.xCategories.size(); ++m)
+                    result.boxes.append(makeBoxPoint(spec.xCategories[m - 1], m, groupedNumeric.value(static_cast<double>(m))));
             } else {
-                for (auto it = groupedNumeric.constBegin(); it != groupedNumeric.constEnd(); ++it) {
-                    VizBoxPoint bp;
-                    bp.categoryValue = it.key();
-                    int catIdx = qRound(it.key()) - 1;
-                    bp.categoryLabel = (catIdx >= 0 && catIdx < spec.xCategories.size())
-                                           ? spec.xCategories[catIdx]
-                                           : QString::number(it.key());
-                    QVector<double> vals = it.value();
-                    std::sort(vals.begin(), vals.end());
-                    bp.count = vals.size();
-                    bp.min = vals.first();
-                    bp.q25 = computeQuantile(vals, 0.25);
-                    bp.median = computeQuantile(vals, 0.50);
-                    bp.q75 = computeQuantile(vals, 0.75);
-                    bp.max = vals.last();
-                    result.boxes.append(bp);
-                }
+                for (auto it = groupedNumeric.constBegin(); it != groupedNumeric.constEnd(); ++it)
+                    result.boxes.append(makeBoxPoint(formatNumericCategory(it.key()), it.key(), it.value()));
             }
         } else {
-            for (const QString &key : stringOrder) {
-                VizBoxPoint bp;
-                bp.categoryLabel = key;
-                QVector<double> vals = groupedString.value(key);
-                if (!vals.isEmpty()) {
-                    std::sort(vals.begin(), vals.end());
-                    bp.count = vals.size();
-                    bp.min = vals.first();
-                    bp.q25 = computeQuantile(vals, 0.25);
-                    bp.median = computeQuantile(vals, 0.50);
-                    bp.q75 = computeQuantile(vals, 0.75);
-                    bp.max = vals.last();
-                }
-                result.boxes.append(bp);
-            }
+            for (const QString &key : stringOrder)
+                result.boxes.append(makeBoxPoint(key, 0.0, groupedString.value(key)));
         }
         return result;
     }
@@ -1509,6 +1710,98 @@ VizChartData VizDataProvider::fetchChartData(const VizSpec &spec, int metricInde
             sd.y[xi] = (it != valMap.constEnd()) ? it.value() : missingFill;
         }
         result.series.append(sd);
+    }
+
+    if (spec.scaleByLandscapeArea && !result.series.isEmpty()) {
+        const double areaHa = landscapeAreaHa();
+        if (areaHa > 0.0) {
+            for (VizSeriesData &sd : result.series) {
+                for (double &v : sd.y) {
+                    if (std::isfinite(v))
+                        v /= areaHa;
+                }
+            }
+        } else if (!result.yAxisTitle.isEmpty()) {
+            result.yAxisTitle.replace(QStringLiteral("/ha"), QString());
+            if (!result.yAxisTitle.contains(QStringLiteral("total"), Qt::CaseInsensitive))
+                result.yAxisTitle += QStringLiteral(" (total)");
+        }
+    }
+
+    if (aggregateByDecade && spec.allowDecadeToggle && !result.xValues.isEmpty() && !result.series.isEmpty()) {
+        int maxYr = qRound(result.xValues.first());
+        for (double xv : std::as_const(result.xValues))
+            maxYr = qMax(maxYr, qRound(xv));
+
+        QMap<int, QVector<int>> binToIndices;
+        for (int xi = 0; xi < result.xValues.size(); ++xi) {
+            const int yr = qRound(result.xValues[xi]);
+            const int bin = (yr >= 1) ? ((yr - 1) / 10) : -1;
+            binToIndices[bin].append(xi);
+        }
+
+        const int nBins = binToIndices.size();
+        QVector<double> decX;
+        QStringList decLabels;
+        decX.reserve(nBins);
+        decLabels.reserve(nBins);
+
+        const double nanVal = std::numeric_limits<double>::quiet_NaN();
+        QVector<QVector<double>> decSeriesY(result.series.size(), QVector<double>(nBins, alignGrid ? 0.0 : nanVal));
+
+        int bi = 0;
+        for (auto it = binToIndices.constBegin(); it != binToIndices.constEnd(); ++it, ++bi) {
+            const int bin = it.key();
+            const QVector<int> &xIndices = it.value();
+            if (bin >= 0) {
+                const int startYr = bin * 10 + 1;
+                const int endYr = qMin(bin * 10 + 10, maxYr);
+                decX.append(static_cast<double>(bin + 1));
+                decLabels.append(startYr == endYr ? QString::number(startYr)
+                                                  : QString("%1-%2").arg(startYr).arg(endYr));
+            } else {
+                int minNeg = qRound(result.xValues[xIndices.first()]);
+                int maxNeg = minNeg;
+                for (int xi : xIndices) {
+                    const int yr = qRound(result.xValues[xi]);
+                    minNeg = qMin(minNeg, yr);
+                    maxNeg = qMax(maxNeg, yr);
+                }
+                decX.append(0.0);
+                decLabels.append(minNeg == maxNeg ? QString::number(minNeg)
+                                                  : QString("%1-%2").arg(minNeg).arg(maxNeg));
+            }
+
+            for (int si = 0; si < result.series.size(); ++si) {
+                double sum = 0.0;
+                bool hasAny = false;
+                const QVector<double> &srcY = result.series[si].y;
+                for (int xi : xIndices) {
+                    if (xi < srcY.size() && std::isfinite(srcY[xi])) {
+                        sum += srcY[xi];
+                        hasAny = true;
+                    }
+                }
+                if (hasAny)
+                    decSeriesY[si][bi] = sum;
+            }
+        }
+
+        result.xValues = decX;
+        result.xTickLabels = decLabels;
+        for (int si = 0; si < result.series.size(); ++si)
+            result.series[si].y = decSeriesY[si];
+        result.xAxisTitle = QStringLiteral("Decade");
+
+        if (!result.yAxisTitle.isEmpty()) {
+            if (result.yAxisTitle.contains(QStringLiteral("/yr"))) {
+                result.yAxisTitle.replace(QStringLiteral("/yr"), QStringLiteral("/decade"));
+            } else if (result.yAxisTitle.endsWith(QLatin1Char(')'))) {
+                result.yAxisTitle.insert(result.yAxisTitle.size() - 1, QStringLiteral("/decade"));
+            } else {
+                result.yAxisTitle += QStringLiteral(" (per decade)");
+            }
+        }
     }
 
     if (normalizePercent && spec.isStacked() && !result.series.isEmpty()) {

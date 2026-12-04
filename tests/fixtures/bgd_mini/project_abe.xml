@@ -382,6 +382,9 @@
         <abeStandRemoval>
             <enabled>true</enabled>
         </abeStandRemoval>
+        <abeStandRemovalDetail>
+            <enabled>false</enabled>
+        </abeStandRemovalDetail>
         <bite>
             <enabled>false</enabled>
         </bite>

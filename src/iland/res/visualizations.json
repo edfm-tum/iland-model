@@ -67,10 +67,12 @@
       "id": "landscape_removed_by_reason",
       "name": "Removals & mortality by cause",
       "category": "Landscape timelines",
-      "description": "Removed trees across the landscape grouped by cause (natural, harvest, disturbance, salvage, cut).",
+      "description": "Removed trees per hectare across the landscape grouped by cause (natural, harvest, disturbance, salvage, cut).",
       "table": "landscape_removed",
       "type": "stacked_bar",
       "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "scaleByLandscapeArea": true,
       "fillMissingYears": true,
       "x": "year",
       "xLabel": "Year",
@@ -91,10 +93,10 @@
       },
       "metricsMode": "select",
       "metrics": [
-        { "col": "volume_m3",     "label": "Removed volume (m³)" },
-        { "col": "basal_area_m2", "label": "Removed basal area (m²)" },
-        { "col": "count",         "label": "Removed trees (count)" },
-        { "col": "total_carbon",  "label": "Removed carbon (kg C)" }
+        { "col": "volume_m3",     "label": "Removed volume (m³/ha)" },
+        { "col": "basal_area_m2", "label": "Removed basal area (m²/ha)" },
+        { "col": "count",         "label": "Removed trees (n/ha)" },
+        { "col": "total_carbon",  "label": "Removed carbon (kg C/ha)" }
       ],
       "sql": [
         "SELECT year, reason,",
@@ -110,10 +112,12 @@
       "id": "landscape_removed_by_species",
       "name": "Removals & mortality by species",
       "category": "Landscape timelines",
-      "description": "Removed trees across the landscape grouped by species (filtered by removal cause).",
+      "description": "Removed trees per hectare across the landscape grouped by species (filtered by removal cause).",
       "table": "landscape_removed",
       "type": "stacked_bar",
       "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "scaleByLandscapeArea": true,
       "fillMissingYears": true,
       "x": "year",
       "xLabel": "Year",
@@ -129,10 +133,10 @@
       },
       "metricsMode": "select",
       "metrics": [
-        { "col": "volume_m3",     "label": "Removed volume (m³)" },
-        { "col": "basal_area_m2", "label": "Removed basal area (m²)" },
-        { "col": "count",         "label": "Removed trees (count)" },
-        { "col": "total_carbon",  "label": "Removed carbon (kg C)" }
+        { "col": "volume_m3",     "label": "Removed volume (m³/ha)" },
+        { "col": "basal_area_m2", "label": "Removed basal area (m²/ha)" },
+        { "col": "count",         "label": "Removed trees (n/ha)" },
+        { "col": "total_carbon",  "label": "Removed carbon (kg C/ha)" }
       ],
       "sql": [
         "SELECT year, species,",
@@ -184,7 +188,7 @@
         { "col": "regen_t",      "label": "Regeneration",      "color": "#a6dba0" },
         { "col": "stem_t",       "label": "Stem",              "color": "#1b7837" },
         { "col": "branch_fol_t", "label": "Branches+foliage",  "color": "#5aae61" },
-        { "col": "understorey_t","label": "Understorey/moss",  "color": "#80cdc1" }
+        { "col": "understory_t","label": "Understory/moss",  "color": "#80cdc1" }
       ],
       "sql": [
         "SELECT year,",
@@ -196,7 +200,7 @@
         "  regeneration_c / 1000.0 AS regen_t,",
         "  stem_c / 1000.0 AS stem_t,",
         "  (branch_c + foliage_c) / 1000.0 AS branch_fol_t,",
-        "  understorey_c / 1000.0 AS understorey_t",
+        "  understory_c / 1000.0 AS understory_t",
         "FROM carbon WHERE ru = -1 ORDER BY year"
       ]
     },
@@ -334,6 +338,46 @@
       ],
       "sql": "SELECT year, mean_annual_temp, snowcover_days, effective_lai, total_radiation, maxDepthFrozen, maxDepthThawed, maxSnowCover, SOLLayer FROM water WHERE ru = -1 ORDER BY year"
     },
+    {
+      "id": "production_month_landscape_boxplot",
+      "name": "3PG responses over time (landscape)",
+      "category": "Landscape timelines",
+      "description": "Annual distribution across all resource units (boxplot + median trend) for a selected species and month/season.",
+      "table": "production_month",
+      "type": "boxplot",
+      "showMedianLine": true,
+      "x": "year",
+      "xLabel": "Year",
+      "filters": ["species", "month"],
+      "metricsMode": "select",
+      "metrics": [
+        { "col": "waterResponse",          "label": "Soil water response (0..1)" },
+        { "col": "tempResponse",           "label": "Temperature response (0..1)" },
+        { "col": "vpdResponse",            "label": "VPD response (0..1)" },
+        { "col": "co2Response",            "label": "CO2 response" },
+        { "col": "nitrogenResponse",       "label": "Nitrogen response (0..1)" },
+        { "col": "phenology",              "label": "Phenology fraction (0..1)" },
+        { "col": "GPP_kg_m2",              "label": "GPP (kg/m²)" },
+        { "col": "utilizableRadiation_m2", "label": "Utilizable PAR (MJ/m²)" },
+        { "col": "radiation_m2",           "label": "Global radiation PAR (MJ/m²)" }
+      ],
+      "sql": [
+        "SELECT year, ru,",
+        "  AVG(waterResponse) AS waterResponse,",
+        "  AVG(tempResponse) AS tempResponse,",
+        "  AVG(vpdResponse) AS vpdResponse,",
+        "  AVG(co2Response) AS co2Response,",
+        "  AVG(nitrogenResponse) AS nitrogenResponse,",
+        "  AVG(phenology) AS phenology,",
+        "  SUM(GPP_kg_m2) AS GPP_kg_m2,",
+        "  SUM(utilizableRadiation_m2) AS utilizableRadiation_m2,",
+        "  SUM(radiation_m2) AS radiation_m2",
+        "FROM production_month",
+        "WHERE species = :species AND month BETWEEN :month_min AND :month_max",
+        "GROUP BY year, ru",
+        "ORDER BY year, ru"
+      ]
+    },
 
     // -------------------------------------------------------------------------
     // 2. Detailed timelines
@@ -399,7 +443,7 @@
       "xLabel": "Year",
       "group": "species",
       "colorMode": "species",
-      "filters": ["stand_id"],
+      "filters": ["standid"],
       "metricsMode": "select",
       "metrics": [
         { "col": "basal_area_m2",     "label": "Basal area (m²/ha)" },
@@ -411,7 +455,7 @@
         { "col": "cohort_basal_area", "label": "Regen basal area (m²/ha)" },
         { "col": "snag_volume_m3",    "label": "Standing deadwood volume (m³/ha)" }
       ],
-      "sql": "SELECT year, species, basal_area_m2, volume_m3, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE stand_id = :stand_id ORDER BY year, species"
+      "sql": "SELECT year, species, basal_area_m2, volume_m3, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE standid = :standid ORDER BY year, species"
     },
     {
       "id": "standgrid_lines",
@@ -424,7 +468,7 @@
       "xLabel": "Year",
       "group": "species",
       "colorMode": "species",
-      "filters": ["stand_id"],
+      "filters": ["standid"],
       "metricsMode": "select",
       "metrics": [
         { "col": "basal_area_m2",     "label": "Basal area (m²/ha)" },
@@ -438,7 +482,7 @@
         { "col": "cohort_basal_area", "label": "Regen basal area (m²/ha)" },
         { "col": "snag_volume_m3",    "label": "Standing deadwood volume (m³/ha)" }
       ],
-      "sql": "SELECT year, species, basal_area_m2, volume_m3, dbh_avg_cm, height_avg_m, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE stand_id = :stand_id ORDER BY year, species"
+      "sql": "SELECT year, species, basal_area_m2, volume_m3, dbh_avg_cm, height_avg_m, count_ha, LAI, total_carbon_kg, cohort_count_ha, cohort_basal_area, snag_volume_m3 FROM standgrid WHERE standid = :standid ORDER BY year, species"
     },
     {
       "id": "sapling_ru",
@@ -485,7 +529,7 @@
         { "col": "regen_t",      "label": "Regeneration",      "color": "#a6dba0" },
         { "col": "stem_t",       "label": "Stem",              "color": "#1b7837" },
         { "col": "branch_fol_t", "label": "Branches+foliage",  "color": "#5aae61" },
-        { "col": "understorey_t","label": "Understorey/moss",  "color": "#80cdc1" }
+        { "col": "understory_t","label": "Understory/moss",  "color": "#80cdc1" }
       ],
       "sql": [
         "SELECT year,",
@@ -497,7 +541,7 @@
         "  regeneration_c / 1000.0 AS regen_t,",
         "  stem_c / 1000.0 AS stem_t,",
         "  (branch_c + foliage_c) / 1000.0 AS branch_fol_t,",
-        "  understorey_c / 1000.0 AS understorey_t",
+        "  understory_c / 1000.0 AS understory_t",
         "FROM carbon WHERE ru = :ru ORDER BY year"
       ]
     },
@@ -621,51 +665,61 @@
       "id": "production_month_boxplot",
       "name": "3PG monthly responses (seasonality)",
       "category": "Detailed timelines",
-      "description": "Monthly distribution across simulated years for a selected species and resource unit.",
+      "description": "Monthly distribution across simulated years per species on a selected resource unit (toggle species in the legend).",
       "table": "production_month",
       "type": "boxplot",
       "x": "month",
       "xLabel": "Month",
       "xCategories": ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
-      "filters": ["species", "ru"],
+      "group": "species",
+      "colorMode": "species",
+      "defaultFirstSeriesOnly": true,
+      "filters": ["ru"],
       "metricsMode": "select",
       "metrics": [
         { "col": "waterResponse",          "label": "Soil water response (0..1)" },
         { "col": "tempResponse",           "label": "Temperature response (0..1)" },
         { "col": "vpdResponse",            "label": "VPD response (0..1)" },
         { "col": "co2Response",            "label": "CO2 response" },
+        { "col": "nitrogenResponse",       "label": "Nitrogen response (0..1)" },
         { "col": "phenology",              "label": "Phenology fraction (0..1)" },
         { "col": "GPP_kg_m2",              "label": "Monthly GPP (kg/m²)" },
         { "col": "utilizableRadiation_m2", "label": "Utilizable PAR (MJ/m²)" },
         { "col": "radiation_m2",           "label": "Global radiation PAR (MJ/m²)" }
       ],
       "sql": [
-        "SELECT month, waterResponse, tempResponse, vpdResponse, co2Response,",
-        "  phenology, GPP_kg_m2, utilizableRadiation_m2, radiation_m2",
-        "FROM production_month WHERE species = :species AND ru = :ru ORDER BY month"
+        "SELECT month, species, waterResponse, tempResponse, vpdResponse, co2Response,",
+        "  nitrogenResponse, phenology, GPP_kg_m2, utilizableRadiation_m2, radiation_m2",
+        "FROM production_month WHERE ru = :ru ORDER BY month, species"
       ]
     },
     {
       "id": "production_month_timeline",
       "name": "3PG monthly responses (timeline)",
       "category": "Detailed timelines",
-      "description": "Monthly 3PG response and GPP trajectory over simulation time.",
+      "description": "Monthly 3PG response and GPP trajectory over simulation time (gaps indicate omitted years).",
       "table": "production_month",
       "type": "line",
+      "maxLineGap": 0.25,
       "x": "time",
       "xLabel": "Year",
       "filters": ["species", "ru"],
       "metricsMode": "select",
       "metrics": [
-        { "col": "waterResponse",          "label": "Soil water response (0..1)", "color": "#1f78b4" },
-        { "col": "tempResponse",           "label": "Temperature response (0..1)", "color": "#e31a1c" },
-        { "col": "vpdResponse",            "label": "VPD response (0..1)",        "color": "#ff7f00" },
-        { "col": "GPP_kg_m2",              "label": "Monthly GPP (kg/m²)",        "color": "#1b7837" },
-        { "col": "utilizableRadiation_m2", "label": "Utilizable PAR (MJ/m²)",     "color": "#6a3d9a" }
+        { "col": "waterResponse",          "label": "Soil water response (0..1)",     "color": "#1f78b4" },
+        { "col": "tempResponse",           "label": "Temperature response (0..1)",    "color": "#e31a1c" },
+        { "col": "vpdResponse",            "label": "VPD response (0..1)",            "color": "#ff7f00" },
+        { "col": "co2Response",            "label": "CO2 response",                   "color": "#01665e" },
+        { "col": "nitrogenResponse",       "label": "Nitrogen response (0..1)",       "color": "#8c510a" },
+        { "col": "phenology",              "label": "Phenology fraction (0..1)",      "color": "#33a02c" },
+        { "col": "GPP_kg_m2",              "label": "Monthly GPP (kg/m²)",            "color": "#1b7837" },
+        { "col": "utilizableRadiation_m2", "label": "Utilizable PAR (MJ/m²)",         "color": "#6a3d9a" },
+        { "col": "radiation_m2",           "label": "Global radiation PAR (MJ/m²)",   "color": "#d95f02" }
       ],
       "sql": [
         "SELECT year + (month - 0.5) / 12.0 AS time,",
-        "  waterResponse, tempResponse, vpdResponse, GPP_kg_m2, utilizableRadiation_m2",
+        "  waterResponse, tempResponse, vpdResponse, co2Response, nitrogenResponse,",
+        "  phenology, GPP_kg_m2, utilizableRadiation_m2, radiation_m2",
         "FROM production_month WHERE species = :species AND ru = :ru ORDER BY year, month"
       ]
     },
@@ -800,20 +854,23 @@
       "id": "abe_removals_by_activity",
       "name": "ABE harvests by activity",
       "category": "Disturbances & management",
-      "description": "Area-weighted harvested and disturbed timber volume grouped by ABE management activity.",
+      "description": "Landscape per-hectare harvested and disturbed timber volume grouped by ABE management activity.",
       "table": "abeStandRemoval",
       "type": "stacked_bar",
+      "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "scaleByLandscapeArea": true,
       "fillMissingYears": true,
       "x": "year",
       "xLabel": "Year",
       "group": "activity",
       "metricsMode": "select",
       "metrics": [
-        { "col": "total_harvest_m3", "label": "Harvested volume (m³)" },
-        { "col": "thinning_m3",      "label": "Thinning volume (m³)" },
-        { "col": "final_m3",         "label": "Final harvest volume (m³)" },
-        { "col": "salvaged_m3",      "label": "Salvaged volume (m³)" },
-        { "col": "disturbed_m3",     "label": "Disturbed volume (m³)" }
+        { "col": "total_harvest_m3", "label": "Harvested volume (m³/ha)" },
+        { "col": "thinning_m3",      "label": "Thinning volume (m³/ha)" },
+        { "col": "final_m3",         "label": "Final harvest volume (m³/ha)" },
+        { "col": "salvaged_m3",      "label": "Salvaged volume (m³/ha)" },
+        { "col": "disturbed_m3",     "label": "Disturbed volume (m³/ha)" }
       ],
       "sql": [
         "SELECT year, COALESCE(NULLIF(activity, ''), '(none)') AS activity,",
@@ -824,6 +881,146 @@
         "  SUM(volumeDisturbed * area) AS disturbed_m3",
         "FROM abeStandRemoval",
         "GROUP BY year, activity ORDER BY year, activity"
+      ]
+    },
+    {
+      "id": "abe_removals_by_dbh_class",
+      "name": "Harvested volume by DBH class (landscape)",
+      "category": "Disturbances & management",
+      "description": "Landscape per-hectare timber harvest (regular and salvage) grouped into 10 cm diameter classes.",
+      "table": "abeStandRemovalDetail",
+      "type": "stacked_bar",
+      "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "scaleByLandscapeArea": true,
+      "fillMissingYears": true,
+      "x": "year",
+      "xLabel": "Year",
+      "yLabel": "Harvested volume (m³/ha)",
+      "metricsMode": "all",
+      "metrics": [
+        { "col": "vol_0_10",   "label": "0-10 cm",   "color": "#fee8c8" },
+        { "col": "vol_10_20",  "label": "10-20 cm",  "color": "#fdd49e" },
+        { "col": "vol_20_30",  "label": "20-30 cm",  "color": "#fdbb84" },
+        { "col": "vol_30_40",  "label": "30-40 cm",  "color": "#fc8d59" },
+        { "col": "vol_40_50",  "label": "40-50 cm",  "color": "#ef6548" },
+        { "col": "vol_50_60",  "label": "50-60 cm",  "color": "#d7301f" },
+        { "col": "vol_60plus", "label": ">=60 cm",   "color": "#990000" }
+      ],
+      "sql": [
+        "SELECT year,",
+        "  SUM(vol_0_10 * area) AS vol_0_10,",
+        "  SUM(vol_10_20 * area) AS vol_10_20,",
+        "  SUM(vol_20_30 * area) AS vol_20_30,",
+        "  SUM(vol_30_40 * area) AS vol_30_40,",
+        "  SUM(vol_40_50 * area) AS vol_40_50,",
+        "  SUM(vol_50_60 * area) AS vol_50_60,",
+        "  SUM(vol_60plus * area) AS vol_60plus",
+        "FROM abeStandRemovalDetail",
+        "GROUP BY year ORDER BY year"
+      ]
+    },
+    {
+      "id": "abe_removals_by_species",
+      "name": "Harvested timber by species (landscape)",
+      "category": "Disturbances & management",
+      "description": "Landscape per-hectare harvested volume and stem count grouped by tree species.",
+      "table": "abeStandRemovalDetail",
+      "type": "stacked_bar",
+      "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "scaleByLandscapeArea": true,
+      "fillMissingYears": true,
+      "x": "year",
+      "xLabel": "Year",
+      "group": "species",
+      "colorMode": "species",
+      "metricsMode": "select",
+      "metrics": [
+        { "col": "total_vol_m3",   "label": "Total harvested volume (m³/ha)" },
+        { "col": "harvest_vol_m3", "label": "Regular harvest volume (m³/ha)" },
+        { "col": "salvage_vol_m3", "label": "Salvage harvest volume (m³/ha)" },
+        { "col": "tree_count",     "label": "Harvested trees (n/ha)" }
+      ],
+      "sql": [
+        "SELECT year, species,",
+        "  SUM((vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) * area) AS total_vol_m3,",
+        "  SUM(CASE WHEN type = 'H' THEN (vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) * area ELSE 0 END) AS harvest_vol_m3,",
+        "  SUM(CASE WHEN type = 'S' THEN (vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) * area ELSE 0 END) AS salvage_vol_m3,",
+        "  SUM(count * area) AS tree_count",
+        "FROM abeStandRemovalDetail",
+        "GROUP BY year, species ORDER BY year, species"
+      ]
+    },
+    {
+      "id": "abe_removals_stand_by_dbh_class",
+      "name": "Stand harvests by DBH class (by stand)",
+      "category": "Disturbances & management",
+      "description": "Per-hectare annual timber harvest on a selected stand broken down by 10 cm diameter classes.",
+      "table": "abeStandRemovalDetail",
+      "type": "stacked_bar",
+      "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "fillMissingYears": true,
+      "x": "year",
+      "xLabel": "Year",
+      "yLabel": "Harvested volume (m³/ha)",
+      "filters": ["standid"],
+      "metricsMode": "all",
+      "metrics": [
+        { "col": "vol_0_10",   "label": "0-10 cm",   "color": "#fee8c8" },
+        { "col": "vol_10_20",  "label": "10-20 cm",  "color": "#fdd49e" },
+        { "col": "vol_20_30",  "label": "20-30 cm",  "color": "#fdbb84" },
+        { "col": "vol_30_40",  "label": "30-40 cm",  "color": "#fc8d59" },
+        { "col": "vol_40_50",  "label": "40-50 cm",  "color": "#ef6548" },
+        { "col": "vol_50_60",  "label": "50-60 cm",  "color": "#d7301f" },
+        { "col": "vol_60plus", "label": ">=60 cm",   "color": "#990000" }
+      ],
+      "sql": [
+        "SELECT year,",
+        "  SUM(vol_0_10) AS vol_0_10,",
+        "  SUM(vol_10_20) AS vol_10_20,",
+        "  SUM(vol_20_30) AS vol_20_30,",
+        "  SUM(vol_30_40) AS vol_30_40,",
+        "  SUM(vol_40_50) AS vol_40_50,",
+        "  SUM(vol_50_60) AS vol_50_60,",
+        "  SUM(vol_60plus) AS vol_60plus",
+        "FROM abeStandRemovalDetail",
+        "WHERE standid = :standid",
+        "GROUP BY year ORDER BY year"
+      ]
+    },
+    {
+      "id": "abe_removals_stand_by_species",
+      "name": "Stand harvests by species (by stand)",
+      "category": "Disturbances & management",
+      "description": "Per-hectare annual harvested volume and stem count on a selected stand grouped by tree species.",
+      "table": "abeStandRemovalDetail",
+      "type": "stacked_bar",
+      "allowPercentToggle": true,
+      "allowDecadeToggle": true,
+      "fillMissingYears": true,
+      "x": "year",
+      "xLabel": "Year",
+      "group": "species",
+      "colorMode": "species",
+      "filters": ["standid"],
+      "metricsMode": "select",
+      "metrics": [
+        { "col": "total_vol_m3",   "label": "Total harvested volume (m³/ha)" },
+        { "col": "harvest_vol_m3", "label": "Regular harvest volume (m³/ha)" },
+        { "col": "salvage_vol_m3", "label": "Salvage harvest volume (m³/ha)" },
+        { "col": "tree_count",     "label": "Harvested trees (n/ha)" }
+      ],
+      "sql": [
+        "SELECT year, species,",
+        "  SUM(vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus) AS total_vol_m3,",
+        "  SUM(CASE WHEN type = 'H' THEN vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus ELSE 0 END) AS harvest_vol_m3,",
+        "  SUM(CASE WHEN type = 'S' THEN vol_0_10 + vol_10_20 + vol_20_30 + vol_30_40 + vol_40_50 + vol_50_60 + vol_60plus ELSE 0 END) AS salvage_vol_m3,",
+        "  SUM(count) AS tree_count",
+        "FROM abeStandRemovalDetail",
+        "WHERE standid = :standid",
+        "GROUP BY year, species ORDER BY year, species"
       ]
     },
     {
@@ -936,7 +1133,7 @@
       ],
       "sql": [
         "SELECT year, ru, rid,",
-        "  (stem_c + branch_c + foliage_c + coarseRoot_c + fineRoot_c + regeneration_c + snags_c + snagsOther_c + downedWood_c + litter_c + soil_c + understorey_c) / 1000.0 AS total_t,",
+        "  (stem_c + branch_c + foliage_c + coarseRoot_c + fineRoot_c + regeneration_c + snags_c + snagsOther_c + downedWood_c + litter_c + soil_c + understory_c) / 1000.0 AS total_t,",
         "  (stem_c + branch_c + foliage_c + regeneration_c) / 1000.0 AS live_ag_t,",
         "  (snags_c + snagsOther_c + downedWood_c) / 1000.0 AS deadwood_t,",
         "  (soil_c + litter_c) / 1000.0 AS soil_t,",

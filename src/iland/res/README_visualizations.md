@@ -66,15 +66,21 @@ Every file has the top-level object:
 | `groupColors` | object | Optional `{ "code": "#rrggbb" }` color map per group. |
 | `metricsMode` | string | `"select"` (metric dropdown; default) or `"all"` (plots all listed `metrics` simultaneously as separate series). |
 | `metrics` | array | Objects `{ "col": "...", "label": "...", "color": "#...", "agg": "sum"|"none" }`. |
-| `filters` | string[] | Interactive filter dropdowns: e.g. `["ru"]`, `["stand_id"]`, `["species", "ru"]`, `["id"]`, `["agent"]`, `["reason"]`. |
+| `filters` | string[] | Interactive filter dropdowns: e.g. `["ru"]`, `["standid"]`, `["species", "ru"]`, `["month"]`, `["id"]`, `["agent"]`, `["reason"]`. |
 | `allowPercentToggle` | boolean | Adds a **Normalize to 100%** checkbox for `"stacked_area"` and `"stacked_bar"`. |
+| `allowDecadeToggle` | boolean | Adds a **Period** selector (**Per year** / **Per decade**) that sums annual values over 10-year decades (`1-10`, `11-20`, ...). |
+| `scaleByLandscapeArea` | boolean | Divides all series values by total landscape stockable area (ha) to express landscape totals per hectare. |
 | `fillMissingYears` | boolean | Fills missing integer years `1..maxYear` with `0` (useful for sparse disturbance tables like `fire`, `wind`). |
+| `defaultFirstSeriesOnly` | boolean | On initial display of a multi-series or grouped boxplot chart, hides all series except the first so users can toggle additional ones on in the legend. |
+| `showMedianLine` | boolean | For ungrouped `"boxplot"` charts, overlays a line connecting category medians. |
+| `maxLineGap` | number | For `"line"` charts, splits a series into separate segments whenever consecutive X values jump by more than `maxLineGap` (avoids connecting across omitted years). |
 
 ### Named SQL placeholders (`:param`)
 
-Filter columns listed in `"filters"` are bound automatically as `:filterName` parameters (e.g. `:ru`, `:stand_id`, `:species`, `:id`, `:agent`, `:reason`):
+Filter columns listed in `"filters"` are bound automatically as `:filterName` parameters (e.g. `:ru`, `:standid`, `:species`, `:month`, `:id`, `:agent`, `:reason`):
 
 - **Recommended:** reference them directly in your SQL `WHERE` clause (e.g., `WHERE ru = :ru AND species = :species`).
+- **Month/season filter:** `"filters": ["month"]` offers seasonal presets (`<Growing season (Apr-Sep)>`, `<Summer (Jun-Aug)>`, `<All months (Jan-Dec)>`) and individual months (`Jan`..`Dec`), and binds `:month_min` and `:month_max` for `WHERE month BETWEEN :month_min AND :month_max`.
 - **Auto-wrapping:** if you omit `:filterName` from `sql`, iLand wraps your query as `SELECT * FROM (<sql>) WHERE <filterName> = :<filterName>`.
 - **RU dropdown auto-hide:** if `"filters"` includes `"ru"`, and the database table only contains landscape aggregate rows (`ru = -1`), iLand automatically hides the RU dropdown.
 

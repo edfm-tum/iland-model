@@ -16,12 +16,12 @@ tests:
       - name: stands_and_area
         query: |
           SELECT
-            COUNT(DISTINCT stand_id) AS n_stands,
-            MIN(stand_id) AS min_id,
-            MAX(stand_id) AS max_id,
+            COUNT(DISTINCT standid) AS n_stands,
+            MIN(standid) AS min_id,
+            MAX(standid) AS max_id,
             SUM(area_ha) AS total_area,
             (SELECT COUNT(DISTINCT year) FROM standgrid) AS n_years
-          FROM (SELECT DISTINCT stand_id, area_ha FROM standgrid WHERE year = 0)
+          FROM (SELECT DISTINCT standid, area_ha FROM standgrid WHERE year = 0)
         expect: >-
           row['n_stands'] == 6
           and row['min_id'] == 1
@@ -131,13 +131,13 @@ tests:
     assertions:
       - name: filtered_years_and_stands_only
         query: |
-          SELECT DISTINCT year, stand_id
+          SELECT DISTINCT year, standid
           FROM standgrid
-          ORDER BY year, stand_id
+          ORDER BY year, standid
         expect: >-
           n > 0
           and {r['year'] for r in rows} == {0, 2, 5}
-          and {r['stand_id'] for r in rows} == {1, 3, 5}
+          and {r['standid'] for r in rows} == {1, 3, 5}
 
   - id: standgrid_deadtree
     description: >-
@@ -197,7 +197,7 @@ tests:
             COUNT(*) AS matched_n
           FROM main.standgrid m
           JOIN ref.standgrid r
-            ON m.year = r.year AND m.stand_id = r.stand_id AND m.species = r.species
+            ON m.year = r.year AND m.standid = r.standid AND m.species = r.species
           WHERE ABS(m.area_ha - r.area_ha) < 1e-9
             AND ABS(m.count_ha - r.count_ha) < 1e-9
             AND ABS(m.dbh_avg_cm - r.dbh_avg_cm) < 1e-9

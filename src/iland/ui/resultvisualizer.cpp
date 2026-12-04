@@ -492,6 +492,15 @@ void ResultVisualizerWidget::buildUi()
     optGrid->addWidget(mManualRangeLabel, row, 0);
     optGrid->addWidget(mManualRangeWidget, row++, 1);
 
+    mPeriodLabel = new QLabel(QStringLiteral("Period:"), mOptionsGroup);
+    mPeriodCombo = new QComboBox(mOptionsGroup);
+    configureOptionCombo(mPeriodCombo);
+    mPeriodCombo->addItem(QStringLiteral("Per year"), QStringLiteral("year"));
+    mPeriodCombo->addItem(QStringLiteral("Per decade"), QStringLiteral("decade"));
+    mPeriodCombo->setToolTip(QStringLiteral("Show values per year or summed over 10-year decades"));
+    optGrid->addWidget(mPeriodLabel, row, 0);
+    optGrid->addWidget(mPeriodCombo, row++, 1);
+
     mPercentCheck = new QCheckBox(QStringLiteral("Normalize to 100%"), mOptionsGroup);
     mPercentCheck->setToolTip(QStringLiteral("Show relative shares (%) summing to 100%"));
     optGrid->addWidget(mPercentCheck, row++, 0, 1, 2);
@@ -599,6 +608,7 @@ void ResultVisualizerWidget::buildUi()
     connect(mSecondaryCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ResultVisualizerWidget::onControlValueChanged);
     if (mSecondaryCombo->lineEdit())
         connect(mSecondaryCombo->lineEdit(), &QLineEdit::editingFinished, this, &ResultVisualizerWidget::onControlValueChanged);
+    connect(mPeriodCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ResultVisualizerWidget::onControlValueChanged);
     connect(mPercentCheck, &QCheckBox::toggled, this, &ResultVisualizerWidget::onControlValueChanged);
 
     connect(mYearSlider, &QSlider::valueChanged, this, &ResultVisualizerWidget::onSpatialYearSliderChanged);
@@ -650,6 +660,7 @@ void ResultVisualizerWidget::onModelCreated(const QString &projectXmlPath)
     mCustomSpatialGridPath.clear();
     mLiveCompletedYearHint = 0; // beforeRun() writes Year 0 outputs
     mGlobalRangeValid = false;
+    mInitializedDefaultHiddenViz.clear();
 
     mSpatialLayout.loadFromLiveModel();
     if (!mSpatialLayout.isValid() && !mProjectXmlPath.isEmpty())
@@ -734,6 +745,7 @@ void ResultVisualizerWidget::onOpenExternalDb()
 
     mLiveCompletedYearHint = -1;
     mGlobalRangeValid = false;
+    mInitializedDefaultHiddenViz.clear();
     mCustomSpatialGridPath.clear();
     mAvailableTables = mProvider.availableTables();
 
@@ -752,6 +764,7 @@ void ResultVisualizerWidget::onSwitchToLiveDb()
     mProvider.closeExternalDatabase();
     mProvider.setLiveMode();
     mGlobalRangeValid = false;
+    mInitializedDefaultHiddenViz.clear();
     mCustomSpatialGridPath.clear();
 
     if (GlobalSettings::instance()->model() && GlobalSettings::instance()->model()->isSetup()) {
@@ -999,6 +1012,8 @@ void ResultVisualizerWidget::configureControlsForSpec(const VizSpec *spec)
         mRuCombo->setVisible(false);
         mSecondaryLabel->setVisible(false);
         mSecondaryCombo->setVisible(false);
+        mPeriodLabel->setVisible(false);
+        mPeriodCombo->setVisible(false);
         mPercentCheck->setVisible(false);
         mPaletteLabel->setVisible(false);
         mPaletteCombo->setVisible(false);
@@ -1033,6 +1048,13 @@ void ResultVisualizerWidget::configureControlsForSpec(const VizSpec *spec)
     mPercentCheck->setVisible(showPercent);
     if (!spec->allowPercentToggle)
         mPercentCheck->setChecked(false);
+
+    // 2b. Period aggregation toggle (per year / per decade)
+    const bool showPeriod = spec->allowDecadeToggle && !spec->isSpatial();
+    mPeriodLabel->setVisible(showPeriod);
+    mPeriodCombo->setVisible(showPeriod);
+    if (!showPeriod)
+        mPeriodCombo->setCurrentIndex(0);
 
     // 3. Species selector (chart filter OR spatial species selector; dedicated "dominant" omits dropdown)
     const bool isDedicatedDominant = spec->isSpatial() && (spec->speciesMode == QLatin1String("dominant"));
@@ -1094,7 +1116,7 @@ void ResultVisualizerWidget::configureControlsForSpec(const VizSpec *spec)
             mSecondaryCombo->addItem(opt.label, opt.value);
         if (!opts.isEmpty()) {
             mSecondaryCombo->setCurrentIndex(0);
-            if (mSecondaryFilterCol == QLatin1String("stand_id")) {
+            if (mSecondaryFilterCol == QLatin1String("standid") || mSecondaryFilterCol == QLatin1String("stand_id")) {
                 mSecondaryLabel->setText(QStringLiteral("Stand:"));
             } else {
                 QString cap = mSecondaryFilterCol;
@@ -1145,7 +1167,8 @@ void ResultVisualizerWidget::updateSpatialControlsVisibility(const VizSpec *spec
 
     const bool anyOptionVisible = (spec != nullptr) &&
                                   (!mMetricCombo->isHidden() || !mSpeciesCombo->isHidden() || !mRuCombo->isHidden() ||
-                                   !mSecondaryCombo->isHidden() || !mPercentCheck->isHidden() || showContinuousScale || showGridBtn);
+                                   !mSecondaryCombo->isHidden() || !mPeriodCombo->isHidden() || !mPercentCheck->isHidden() ||
+                                   showContinuousScale || showGridBtn);
     mOptionsGroup->setVisible(anyOptionVisible);
 }
 
@@ -1310,15 +1333,49 @@ void ResultVisualizerWidget::updateLegendHeader(const VizSpec *spec, const QStri
     mLegendSubtitleLabel->setVisible(!subtitle.isEmpty());
 }
 
+void ResultVisualizerWidget::applyDefaultSeriesVisibility(const VizSpec &spec, const VizChartData &data)
+{
+    if (!spec.defaultFirstSeriesOnly || mInitializedDefaultHiddenViz.contains(spec.id))
+        return;
+
+    QStringList keys;
+    if (!data.boxSeries.isEmpty()) {
+        keys.reserve(data.boxSeries.size());
+        for (const VizBoxSeriesData &bs : data.boxSeries)
+            keys.append(bs.key);
+    } else {
+        keys.reserve(data.series.size());
+        for (const VizSeriesData &sd : data.series)
+            keys.append(sd.key);
+    }
+    if (keys.isEmpty())
+        return;
+
+    QSet<QString> &hidden = mHiddenSeriesByViz[spec.id];
+    hidden.clear();
+    for (int i = 1; i < keys.size(); ++i)
+        hidden.insert(keys[i]);
+    mInitializedDefaultHiddenViz.insert(spec.id);
+}
+
 void ResultVisualizerWidget::populateChartLegend(const VizSpec &spec, const VizChartData &data)
 {
     mLegendStack->setCurrentIndex(0);
     updateLegendHeader(&spec, data.yAxisTitle);
 
-    if (spec.type == QLatin1String("boxplot")) {
+    const bool isBoxplot = (spec.type == QLatin1String("boxplot"));
+    const bool isGroupedBox = isBoxplot && !data.boxSeries.isEmpty();
+
+    if (isBoxplot && !isGroupedBox) {
         mActiveLegendSignature.clear();
         mSeriesLegendList->blockSignals(true);
         mSeriesLegendList->clear();
+        if (spec.showMedianLine) {
+            auto *medItem = new QListWidgetItem(makeColorSwatchIcon(QColor(180, 35, 35)),
+                                                QStringLiteral("Median trend across RUs"),
+                                                mSeriesLegendList);
+            medItem->setFlags(Qt::ItemIsEnabled);
+        }
         const QIcon boxIcon = makeColorSwatchIcon(QColor(72, 145, 196, 200));
         for (const VizBoxPoint &bp : data.boxes) {
             const QString text = (bp.count > 0)
@@ -1334,15 +1391,28 @@ void ResultVisualizerWidget::populateChartLegend(const VizSpec &spec, const VizC
             }
         }
         mSeriesLegendList->blockSignals(false);
-        mLegendHintLabel->setText(QStringLiteral("Monthly quantiles (min / Q25 / median / Q75 / max)"));
+        const QString xTitle = data.xAxisTitle.isEmpty() ? QStringLiteral("Category") : data.xAxisTitle;
+        mLegendHintLabel->setText(QString("%1 quantiles (min / Q25 / median / Q75 / max)").arg(xTitle));
         mLegendHintLabel->setVisible(true);
         return;
     }
 
+    struct LegendEntry { QString key; QString label; QColor color; };
+    QVector<LegendEntry> entries;
+    if (isGroupedBox) {
+        entries.reserve(data.boxSeries.size());
+        for (const VizBoxSeriesData &bs : data.boxSeries)
+            entries.append({ bs.key, bs.label, bs.color });
+    } else {
+        entries.reserve(data.series.size());
+        for (const VizSeriesData &sd : data.series)
+            entries.append({ sd.key, sd.label, sd.color });
+    }
+
     QStringList sigParts;
     sigParts << spec.id << spec.type;
-    for (const VizSeriesData &sd : data.series)
-        sigParts << QString("%1=%2@%3").arg(sd.key, sd.label, sd.color.name());
+    for (const LegendEntry &e : entries)
+        sigParts << QString("%1=%2@%3").arg(e.key, e.label, e.color.name());
     const QString sig = sigParts.join(QLatin1Char('|'));
 
     if (sig == mActiveLegendSignature)
@@ -1352,15 +1422,17 @@ void ResultVisualizerWidget::populateChartLegend(const VizSpec &spec, const VizC
     const QSet<QString> &hidden = mHiddenSeriesByViz[spec.id];
     mSeriesLegendList->blockSignals(true);
     mSeriesLegendList->clear();
-    for (const VizSeriesData &sd : data.series) {
-        auto *item = new QListWidgetItem(makeColorSwatchIcon(sd.color), sd.label, mSeriesLegendList);
+    for (const LegendEntry &e : entries) {
+        auto *item = new QListWidgetItem(makeColorSwatchIcon(e.color), e.label, mSeriesLegendList);
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-        item->setData(Qt::UserRole, sd.key);
-        item->setCheckState(hidden.contains(sd.key) ? Qt::Unchecked : Qt::Checked);
+        item->setData(Qt::UserRole, e.key);
+        item->setCheckState(hidden.contains(e.key) ? Qt::Unchecked : Qt::Checked);
     }
     mSeriesLegendList->blockSignals(false);
-    mLegendHintLabel->setText(QStringLiteral("Check or uncheck items to show or hide series"));
-    mLegendHintLabel->setVisible(data.series.size() > 1);
+    mLegendHintLabel->setText(isGroupedBox
+                                  ? QStringLiteral("Check or uncheck species to compare (min / Q25 / median / Q75 / max)")
+                                  : QStringLiteral("Check or uncheck items to show or hide series"));
+    mLegendHintLabel->setVisible(entries.size() > 1);
 }
 
 void ResultVisualizerWidget::onLegendItemChanged(QListWidgetItem *item)
@@ -1368,7 +1440,7 @@ void ResultVisualizerWidget::onLegendItemChanged(QListWidgetItem *item)
     if (!item)
         return;
     const VizSpec *spec = selectedSpec();
-    if (!spec || spec->isSpatial() || spec->type == QLatin1String("boxplot"))
+    if (!spec || spec->isSpatial() || (spec->type == QLatin1String("boxplot") && mLastChartData.boxSeries.isEmpty()))
         return;
 
     const QString key = item->data(Qt::UserRole).toString();
@@ -1381,7 +1453,7 @@ void ResultVisualizerWidget::onLegendItemChanged(QListWidgetItem *item)
     else
         hidden.remove(key);
 
-    if (!mLastChartData.hasError() && !mLastChartData.series.isEmpty())
+    if (!mLastChartData.hasError() && (!mLastChartData.series.isEmpty() || !mLastChartData.boxSeries.isEmpty()))
         renderChartData(*spec, mLastChartData);
 }
 
@@ -1540,9 +1612,11 @@ void ResultVisualizerWidget::renderChart(const VizSpec &spec)
     }
 
     const int metricIdx = mMetricCombo->currentData().isValid() ? mMetricCombo->currentData().toInt() : 0;
-    const bool normPct = mPercentCheck->isVisible() && mPercentCheck->isChecked();
+    const bool normPct = !mPercentCheck->isHidden() && mPercentCheck->isChecked();
+    const bool byDecade = !mPeriodCombo->isHidden() &&
+                          mPeriodCombo->currentData().toString() == QLatin1String("decade");
 
-    mLastChartData = mProvider.fetchChartData(spec, metricIdx, filters, normPct, mLiveCompletedYearHint);
+    mLastChartData = mProvider.fetchChartData(spec, metricIdx, filters, normPct, byDecade, mLiveCompletedYearHint);
 
     if (mLastChartData.hasError()) {
         showEmptyChartState(&spec, QString("%1 — Query error").arg(spec.name), mLastChartData.errorMessage, true);
@@ -1550,7 +1624,7 @@ void ResultVisualizerWidget::renderChart(const VizSpec &spec)
     }
 
     if (spec.type == QLatin1String("boxplot")) {
-        if (mLastChartData.boxes.isEmpty()) {
+        if (mLastChartData.boxes.isEmpty() && mLastChartData.boxSeries.isEmpty()) {
             showEmptyChartState(&spec, QString("%1 (no data yet)").arg(spec.name), QString(), true);
             return;
         }
@@ -1569,6 +1643,7 @@ void ResultVisualizerWidget::renderChart(const VizSpec &spec)
 void ResultVisualizerWidget::renderChartData(const VizSpec &spec, const VizChartData &data)
 {
     mChart->legend()->setVisible(false);
+    applyDefaultSeriesVisibility(spec, data);
     populateChartLegend(spec, data);
 
     if (spec.type == QLatin1String("boxplot")) {
@@ -1606,8 +1681,32 @@ void ResultVisualizerWidget::renderLineChart(const VizSpec &spec, const VizChart
     const QString sig = QString("%1|%2|%3|%4|%5|%6")
                             .arg(spec.id, spec.type, spec.name, data.xAxisTitle, data.yAxisTitle, keyParts.join(QLatin1Char(',')));
 
-    const bool canUpdateInPlace = (sig == mActiveChartSignature && mLiveAxisX && mLiveAxisY &&
+    const bool splitGaps = (spec.maxLineGap > 0.0);
+    const bool canUpdateInPlace = (!splitGaps && sig == mActiveChartSignature && mLiveAxisX && mLiveAxisY &&
                                    mLiveLineSeries.size() == visibleSeries.size());
+
+    auto makeLineSeries = [&](const VizSeriesData *sd) -> QLineSeries * {
+        auto *ls = new QLineSeries();
+        ls->setName(sd->label);
+        QPen pen(sd->color);
+        pen.setWidthF(2.0);
+        ls->setPen(pen);
+
+        const QString sLabel = sd->label;
+        const QString xTitle = data.xAxisTitle;
+        connect(ls, &QLineSeries::hovered, this, [this, sLabel, xTitle](const QPointF &pt, bool state) {
+            if (state)
+                mHoverLabel->setText(QString("%1 | %2=%3: %4")
+                                         .arg(sLabel, xTitle, formatNumberBrief(pt.x()), formatNumberBrief(pt.y())));
+            else
+                mHoverLabel->clear();
+        });
+
+        mChart->addSeries(ls);
+        ls->attachAxis(mLiveAxisX);
+        ls->attachAxis(mLiveAxisY);
+        return ls;
+    };
 
     if (!canUpdateInPlace) {
         clearAndResetChart();
@@ -1619,49 +1718,65 @@ void ResultVisualizerWidget::renderLineChart(const VizSpec &spec, const VizChart
         mChart->addAxis(mLiveAxisX, Qt::AlignBottom);
         mChart->addAxis(mLiveAxisY, Qt::AlignLeft);
 
-        for (const VizSeriesData *sd : visibleSeries) {
-            auto *ls = new QLineSeries();
-            ls->setName(sd->label);
-            QPen pen(sd->color);
-            pen.setWidthF(2.0);
-            ls->setPen(pen);
-
-            const QString sLabel = sd->label;
-            const QString xTitle = data.xAxisTitle;
-            connect(ls, &QLineSeries::hovered, this, [this, sLabel, xTitle](const QPointF &pt, bool state) {
-                if (state)
-                    mHoverLabel->setText(QString("%1 | %2=%3: %4")
-                                             .arg(sLabel, xTitle, formatNumberBrief(pt.x()), formatNumberBrief(pt.y())));
-                else
-                    mHoverLabel->clear();
-            });
-
-            mChart->addSeries(ls);
-            ls->attachAxis(mLiveAxisX);
-            ls->attachAxis(mLiveAxisY);
-            mLiveLineSeries.append(ls);
+        if (!splitGaps) {
+            for (const VizSeriesData *sd : visibleSeries)
+                mLiveLineSeries.append(makeLineSeries(sd));
+            mActiveChartSignature = sig;
         }
-        mActiveChartSignature = sig;
     }
 
     double minY = std::numeric_limits<double>::max();
     double maxY = -std::numeric_limits<double>::max();
     bool hasAnyY = false;
 
-    for (int sIdx = 0; sIdx < visibleSeries.size(); ++sIdx) {
-        const VizSeriesData *sd = visibleSeries[sIdx];
-        QList<QPointF> pts;
-        pts.reserve(data.xValues.size());
-        for (int i = 0; i < data.xValues.size(); ++i) {
-            const double y = sd->y[i];
-            if (!std::isfinite(y))
-                continue;
-            pts.append(QPointF(data.xValues[i], y));
-            minY = qMin(minY, y);
-            maxY = qMax(maxY, y);
-            hasAnyY = true;
+    if (splitGaps) {
+        for (const VizSeriesData *sd : visibleSeries) {
+            QVector<QList<QPointF>> segments;
+            QList<QPointF> current;
+            for (int i = 0; i < data.xValues.size(); ++i) {
+                const double x = data.xValues[i];
+                const double y = sd->y[i];
+                if (!std::isfinite(y)) {
+                    if (!current.isEmpty()) {
+                        segments.append(current);
+                        current.clear();
+                    }
+                    continue;
+                }
+                if (!current.isEmpty() && (x - current.last().x()) > spec.maxLineGap) {
+                    segments.append(current);
+                    current.clear();
+                }
+                current.append(QPointF(x, y));
+                minY = qMin(minY, y);
+                maxY = qMax(maxY, y);
+                hasAnyY = true;
+            }
+            if (!current.isEmpty())
+                segments.append(current);
+
+            for (const QList<QPointF> &seg : segments) {
+                QLineSeries *ls = makeLineSeries(sd);
+                ls->setPointsVisible(seg.size() == 1);
+                ls->replace(seg);
+            }
         }
-        mLiveLineSeries[sIdx]->replace(pts);
+    } else {
+        for (int sIdx = 0; sIdx < visibleSeries.size(); ++sIdx) {
+            const VizSeriesData *sd = visibleSeries[sIdx];
+            QList<QPointF> pts;
+            pts.reserve(data.xValues.size());
+            for (int i = 0; i < data.xValues.size(); ++i) {
+                const double y = sd->y[i];
+                if (!std::isfinite(y))
+                    continue;
+                pts.append(QPointF(data.xValues[i], y));
+                minY = qMin(minY, y);
+                maxY = qMax(maxY, y);
+                hasAnyY = true;
+            }
+            mLiveLineSeries[sIdx]->replace(pts);
+        }
     }
 
     configureXAxis(mLiveAxisX, data.xValues);
@@ -1896,7 +2011,9 @@ void ResultVisualizerWidget::renderBarChart(const VizSpec &spec, const VizChartD
     mChart->addSeries(barSeries);
 
     QAbstractAxis *axX = nullptr;
-    if (cats.size() <= 25) {
+    const bool longLabels = !cats.isEmpty() && cats.last().size() > 4;
+    const int maxFullCatLabels = longLabels ? 14 : 25;
+    if (cats.size() <= maxFullCatLabels) {
         auto *catAxis = new QBarCategoryAxis();
         catAxis->append(cats);
         axX = catAxis;
@@ -1935,60 +2052,147 @@ void ResultVisualizerWidget::renderBarChart(const VizSpec &spec, const VizChartD
 
 void ResultVisualizerWidget::renderBoxPlotChart(const VizSpec &spec, const VizChartData &data)
 {
+    const bool isGrouped = !data.boxSeries.isEmpty();
+    QVector<const VizBoxSeriesData *> visibleBoxSeries;
+    if (isGrouped) {
+        const QSet<QString> &hidden = mHiddenSeriesByViz[spec.id];
+        visibleBoxSeries.reserve(data.boxSeries.size());
+        for (const VizBoxSeriesData &bs : data.boxSeries) {
+            if (!hidden.contains(bs.key))
+                visibleBoxSeries.append(&bs);
+        }
+        if (visibleBoxSeries.isEmpty()) {
+            showEmptyChartState(&spec, QString("%1 (all series hidden)").arg(spec.name), QString(), false);
+            return;
+        }
+    }
+
     clearAndResetChart();
     mChart->setTitle(spec.name);
 
-    auto *boxSeries = new QBoxPlotSeries();
-    boxSeries->setBoxOutlineVisible(true);
-    boxSeries->setBoxWidth(0.55);
-    boxSeries->setBrush(QBrush(QColor(72, 145, 196, 165)));
-    boxSeries->setPen(QPen(QColor(30, 80, 120), 1.4));
-
     QStringList cats;
+    if (isGrouped) {
+        cats = data.xTickLabels;
+    } else {
+        cats.reserve(data.boxes.size());
+        for (const VizBoxPoint &bp : data.boxes)
+            cats.append(bp.categoryLabel);
+    }
+
     double minY = std::numeric_limits<double>::max();
     double maxY = -std::numeric_limits<double>::max();
     bool hasAny = false;
-    QHash<QBoxSet *, VizBoxPoint> metaBySet;
+    QVector<QAbstractSeries *> chartSeries;
 
-    for (const VizBoxPoint &bp : data.boxes) {
-        cats.append(bp.categoryLabel);
-        auto *set = new QBoxSet(bp.min, bp.q25, bp.median, bp.q75, bp.max, bp.categoryLabel);
-        if (bp.count == 0) {
-            set->setBrush(Qt::transparent);
-            set->setPen(QPen(Qt::transparent));
-        } else {
-            minY = qMin(minY, bp.min);
-            maxY = qMax(maxY, bp.max);
-            hasAny = true;
+    auto appendBoxSeries = [&](const QString &seriesName, const QString &hoverPrefix,
+                               const QColor &fillColor, const QColor &strokeColor,
+                               double boxWidth, const QVector<VizBoxPoint> &boxes) {
+        auto *boxSeries = new QBoxPlotSeries();
+        boxSeries->setName(seriesName);
+        boxSeries->setBoxOutlineVisible(true);
+        boxSeries->setBoxWidth(boxWidth);
+        boxSeries->setBrush(QBrush(fillColor));
+        boxSeries->setPen(QPen(strokeColor, 1.4));
+
+        QHash<QBoxSet *, VizBoxPoint> metaBySet;
+        for (const VizBoxPoint &bp : boxes) {
+            auto *set = new QBoxSet(bp.min, bp.q25, bp.median, bp.q75, bp.max, bp.categoryLabel);
+            if (bp.count == 0) {
+                set->setBrush(Qt::transparent);
+                set->setPen(QPen(Qt::transparent));
+            } else {
+                minY = qMin(minY, bp.min);
+                maxY = qMax(maxY, bp.max);
+                hasAny = true;
+            }
+            metaBySet.insert(set, bp);
+            boxSeries->append(set);
         }
-        metaBySet.insert(set, bp);
-        boxSeries->append(set);
+
+        connect(boxSeries, &QBoxPlotSeries::hovered, this, [this, hoverPrefix, metaBySet](bool status, QBoxSet *boxset) {
+            if (!status || !boxset || !metaBySet.contains(boxset)) {
+                mHoverLabel->clear();
+                return;
+            }
+            const VizBoxPoint &bp = metaBySet.value(boxset);
+            if (bp.count == 0) {
+                mHoverLabel->setText(hoverPrefix.isEmpty()
+                                         ? QString("%1 | no data").arg(bp.categoryLabel)
+                                         : QString("%1 | %2 | no data").arg(hoverPrefix, bp.categoryLabel));
+                return;
+            }
+            const QString core = QString("%1 (n=%2) | min=%3  Q25=%4  med=%5  Q75=%6  max=%7")
+                                     .arg(bp.categoryLabel)
+                                     .arg(bp.count)
+                                     .arg(formatNumberBrief(bp.min),
+                                          formatNumberBrief(bp.q25),
+                                          formatNumberBrief(bp.median),
+                                          formatNumberBrief(bp.q75),
+                                          formatNumberBrief(bp.max));
+            mHoverLabel->setText(hoverPrefix.isEmpty() ? core : QString("%1 | %2").arg(hoverPrefix, core));
+        });
+
+        mChart->addSeries(boxSeries);
+        chartSeries.append(boxSeries);
+    };
+
+    if (isGrouped) {
+        const double boxW = visibleBoxSeries.size() > 1 ? 0.65 : 0.55;
+        for (const VizBoxSeriesData *bs : visibleBoxSeries) {
+            QColor fill = bs->color;
+            fill.setAlpha(170);
+            appendBoxSeries(bs->label, bs->label, fill, bs->color.darker(135), boxW, bs->boxes);
+        }
+    } else {
+        const double boxW = cats.size() > 40 ? 0.72 : 0.55;
+        appendBoxSeries(spec.name, QString(), QColor(72, 145, 196, 165), QColor(30, 80, 120), boxW, data.boxes);
+
+        if (spec.showMedianLine && !cats.isEmpty()) {
+            auto *medLine = new QLineSeries();
+            medLine->setName(QStringLiteral("Median"));
+            QPen medPen(QColor(180, 35, 35));
+            medPen.setWidthF(2.2);
+            medLine->setPen(medPen);
+            medLine->setPointsVisible(cats.size() <= 35);
+
+            for (int i = 0; i < data.boxes.size(); ++i) {
+                if (data.boxes[i].count > 0)
+                    medLine->append(static_cast<qreal>(i), data.boxes[i].median);
+            }
+
+            const QString xTitle = data.xAxisTitle.isEmpty() ? QStringLiteral("Category") : data.xAxisTitle;
+            connect(medLine, &QLineSeries::hovered, this, [this, cats, xTitle](const QPointF &pt, bool status) {
+                if (!status || cats.isEmpty()) {
+                    mHoverLabel->clear();
+                    return;
+                }
+                const int idx = qBound(0, qRound(pt.x()), cats.size() - 1);
+                mHoverLabel->setText(QString("Median | %1=%2: %3")
+                                         .arg(xTitle, cats[idx], formatNumberBrief(pt.y())));
+            });
+
+            mChart->addSeries(medLine);
+            chartSeries.append(medLine);
+        }
     }
 
-    connect(boxSeries, &QBoxPlotSeries::hovered, this, [this, metaBySet](bool status, QBoxSet *boxset) {
-        if (!status || !boxset || !metaBySet.contains(boxset)) {
-            mHoverLabel->clear();
-            return;
-        }
-        const VizBoxPoint &bp = metaBySet.value(boxset);
-        if (bp.count == 0) {
-            mHoverLabel->setText(QString("%1 | no data").arg(bp.categoryLabel));
-            return;
-        }
-        mHoverLabel->setText(QString("%1 (n=%2) | min=%3  Q25=%4  med=%5  Q75=%6  max=%7")
-                                 .arg(bp.categoryLabel)
-                                 .arg(bp.count)
-                                 .arg(formatNumberBrief(bp.min),
-                                      formatNumberBrief(bp.q25),
-                                      formatNumberBrief(bp.median),
-                                      formatNumberBrief(bp.q75),
-                                      formatNumberBrief(bp.max)));
-    });
-
-    mChart->addSeries(boxSeries);
-
-    auto *axX = new QBarCategoryAxis();
-    axX->append(cats);
+    QAbstractAxis *axX = nullptr;
+    if (cats.size() <= 25) {
+        auto *catAxis = new QBarCategoryAxis();
+        catAxis->append(cats);
+        axX = catAxis;
+    } else {
+        auto *sparseAxis = new QCategoryAxis();
+        sparseAxis->setLabelsPosition(QCategoryAxis::AxisLabelsPositionOnValue);
+        sparseAxis->setStartValue(-0.5);
+        sparseAxis->setRange(-0.5, cats.size() - 0.5);
+        const int step = qMax(1, cats.size() / 9);
+        for (int i = 0; i < cats.size(); i += step)
+            sparseAxis->append(cats[i], static_cast<qreal>(i));
+        if ((cats.size() - 1) % step > step / 2)
+            sparseAxis->append(cats.last(), static_cast<qreal>(cats.size() - 1));
+        axX = sparseAxis;
+    }
     axX->setTitleText(data.xAxisTitle);
 
     auto *axY = new QValueAxis();
@@ -1996,8 +2200,10 @@ void ResultVisualizerWidget::renderBoxPlotChart(const VizSpec &spec, const VizCh
 
     mChart->addAxis(axX, Qt::AlignBottom);
     mChart->addAxis(axY, Qt::AlignLeft);
-    boxSeries->attachAxis(axX);
-    boxSeries->attachAxis(axY);
+    for (QAbstractSeries *s : chartSeries) {
+        s->attachAxis(axX);
+        s->attachAxis(axY);
+    }
 
     if (hasAny) {
         applyDeterministicYAxis(axY, minY, maxY, minY >= 0.0);

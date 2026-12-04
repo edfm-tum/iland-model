@@ -682,6 +682,7 @@ output.abeUnit.enabled = connected|ABE unit
 output.abeStand.enabled = connected|ABE stand
 output.abeStandDetail.enabled = connected|ABE stand details
 output.abeStandRemoval.enabled = connected|ABE stand removals
+output.abeStandRemovalDetail.enabled = connected|ABE stand removal details
 
 ; ************************************
 ; ********  Output details ***********
@@ -784,7 +785,7 @@ output.soilinput.enabled = boolean|false|Enabled|The output contains all carbon 
 gui.layout = tab|tabProcesses|Ecosystem processes|todo
 gui.layout = group|Production month|Details about the 3PG production submodule on monthly basis and for each species and resource unit. https://iland-model.org/outputs#Production_per_month_species_and_resource_unit
 output.production_month.enabled = boolean|false|Enabled|Details about the 3PG production submodule on monthly basis and for each species and resource unit.|simple
-output.production_month.condition = string||Capling|Condition to limit execution for specific years with the variable 'year' (the current year).|advanced
+output.production_month.condition = string||Condition|Condition to limit execution for specific years with the variable 'year' (the current year).|simple
 gui.layout = group|Water cycle|Annual water cycle output on resource unit/landscape unit. https://iland-model.org/outputs#Water_output
 output.water.enabled = boolean|true|Enabled|Annual water cycle output on resource unit/landscape unit. The output includes annual averages of precipitation, evapotranspiration, water excess, snow cover, and radiation input. The difference of precip - (evapotranspiration + excess) is the evaporation from intercepted precipitation. The spatial resolution is landscape averages and/or resource unit level (i.e. 100m pixels). Landscape level averages are indicated by -1 for the 'ru' and 'index' columns. Columns related to permafrost are 0 when permafrost module is disabled. The given values for depth are independent from the soil depth of iLand (e.g., soil depth can be 0.5m, but maxDepthFrozen can be 1.5m).|simple
 output.water.condition = function|condition water|Condition|Limits the output execution to specific years (variable 'year').|simple
@@ -815,6 +816,9 @@ output.abeUnit.enabled = boolean|false|Enabled|The output provides planned and r
 
 gui.layout = group||<b>ABE stand removal</b> provides details about realized timber harvests on stand level.
 output.abeStandRemoval.enabled = boolean|false|Enabled|This output provides details about realized timber harvests on stand level. The timber is provided as standing timber per hectare. The total harvest on the stand is the sum of thinning and final.|simple
+
+gui.layout = group||<b>ABE stand removal details</b> provides detailed annual timber harvests per stand, species, and harvest type.
+output.abeStandRemovalDetail.enabled = boolean|false|Enabled|Detailed realized timber harvests on stand x species x harvest type level (regular harvest 'H' and salvage 'S'), with stem counts (N/ha) and harvested volumes (m3/ha) broken down into seven 10 cm DBH classes (0-10 up to >=60 cm).|simple
 
 gui.layout = group||<b>ABE stand details</b> provides details about the forest state on species- and stand level.
 output.abeStandDetail.enabled = boolean|false|Enabled|This output provides details about the forest state on species- and stand level. This output is more detailed than the abeStand output. The output is rather performance critical, condition for evaluation can be applied.|simple
