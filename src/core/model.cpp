@@ -333,7 +333,9 @@ void Model::setupSpace()
                                                   "Recommendation: env/stand grid should have the same origin, offset from environment grid to location.X and location.Y should be multiples of 100m, and every pixel on the stand grid needs to be within a valid resource unit. \n" \
                                                   "Check the log file, and https://discord.com/channels/1149281788204691497/1498657149713121280").
                                           arg(r.center().x()).arg(r.center().y());
-                        throw IException(err_msg);
+                        //throw IException(err_msg);
+                        qWarning() << err_msg;
+                        Helper::msg(err_msg);
                     }
                     ru_skipped++;
 

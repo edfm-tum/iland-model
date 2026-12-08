@@ -109,3 +109,16 @@ To ensure a seamless user experience, we load the [version-switcher.html](file:/
     ```
 4.  **Upload:** Deploy the resulting `_site` folder to the `/2.2/` subdirectory on the web server.
 5.  **Redirect Stable:** Update the `latest` symlink on the web server to point to `/2.2/`.
+
+---
+
+## 6. Exporting Documentation for NotebookLM & LLMs
+
+You can export the Quarto source pages into clean, self-contained Markdown bundles suitable for Google NotebookLM and LLM ingestion (`llms.txt` / `llms-full.txt`) using [export_llm_docs.py](file:///home/werner/dev/iland-model/docs/export_llm_docs.py):
+
+```bash
+# Run from the repository root (outputs outside the docs tree):
+python3 docs/export_llm_docs.py -o /path/to/output_dir --clean
+```
+
+This writes eight thematic Markdown bundles (`01-about-and-physiology.md` through `08-publications-and-blog.md`), plus `llms.txt` (an index of all documentation URLs) and `llms-full.txt` (the concatenated technical documentation from bundles `01`–`07`). Ensure `python3 docs/apidoc/generate.py` has been run beforehand if you want the JavaScript API pages (`docs/apidoc/classes/`) included in the export.
