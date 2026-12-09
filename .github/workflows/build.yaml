@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
 
     steps:
       - name: Checkout Code
@@ -33,7 +33,7 @@ jobs:
         uses: jurplel/install-qt-action@v3
         with:
           # Use 6.8.3 for Windows and Linux, and 6.11.1 for macOS (required for Xcode/Clang compatibility)
-          version: ${{ matrix.os == 'macos-latest' && '6.11.1' || '6.8.3' }}
+          version: ${{ runner.os == 'macOS' && '6.11.1' || '6.8.3' }}
           modules: 'qtcharts'
           arch: ${{ matrix.os == 'windows-latest' && 'win64_msvc2022_64' || '' }}
 
@@ -154,13 +154,14 @@ jobs:
 
       # 3. macOS
       - name: macOS Deployment
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS'
         run: |
+          ARCH=$(uname -m)
           mkdir deploy-mac
           cp -r src/iland/build/release/iland.app deploy-mac/
-          cp src/ilandc/build/release/ilandc deploy-mac/ilandc-macOS
+          cp src/ilandc/build/release/ilandc deploy-mac/ilandc-macOS-${ARCH}
           macdeployqt deploy-mac/iland.app -qmldir=src/iland/qml -dmg
-          mv deploy-mac/iland.dmg deploy-mac/iLand-macOS.dmg 2>/dev/null || true
+          mv deploy-mac/iland.dmg deploy-mac/iLand-macOS-${ARCH}.dmg 2>/dev/null || true
           cp build_log.txt deploy-mac/
 
       # --- Artifact Upload (For Actions tab history) ---
@@ -184,7 +185,7 @@ jobs:
           files: |
             iLand-Windows.zip
             deploy-linux/*.AppImage
-            deploy-mac/iLand-macOS.dmg
-            deploy-mac/ilandc-macOS
+            deploy-mac/iLand-macOS-*.dmg
+            deploy-mac/ilandc-macOS-*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
