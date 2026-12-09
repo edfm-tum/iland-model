@@ -51,6 +51,7 @@
 #include "modelcontroller.h"
 #include "modules.h"
 #include "dem.h"
+#include "geotiff.h"
 #include "grasscover.h"
 #include "svdstate.h"
 
@@ -213,6 +214,20 @@ void Model::setupSpace()
         double loc_rot = xml.valueDouble("location.rotation");
         setupGISTransformation(loc_x, loc_y, loc_z, loc_rot);
         qDebug() << "setup of spatial location: x/y/z" << loc_x << loc_y << loc_z << "rotation:" << loc_rot;
+
+        const QString epsgStr = xml.value("location.epsg", "", false).trimmed();
+        if (!epsgStr.isEmpty()) {
+            try {
+                const int epsg = GeoCrs::parseEpsgString(epsgStr.toUtf8().toStdString());
+                if (epsg > 0) {
+                    GeoTIFF::setDefaultEpsg(epsg);
+                    qDebug() << "GeoTIFF default CRS set to EPSG:" << epsg;
+                }
+            } catch (const std::exception &e) {
+                throw IException(QString("Invalid 'model.world.location.epsg' value '%1': %2")
+                                     .arg(epsgStr, QString::fromUtf8(e.what())));
+            }
+        }
     } else {
         setupGISTransformation(0., 0., 0., 0.);
     }

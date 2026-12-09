@@ -154,6 +154,7 @@ model.world.location.x = numeric|0|x|Offset in x-direction|simple
 model.world.location.y = numeric|0|y|Offset in y-direction|simple
 model.world.location.z = numeric|0|z|Offset in z-direction|all
 model.world.location.rotation = numeric|0|Rotation|A value for rotation rotates the GIS-based input data. Note that this can have side-effects with e.g. the orientation of LIP-patterns. rotation is given in degrees.|all
+model.world.location.epsg = string||EPSG code|Optional EPSG code of the projected coordinate reference system (e.g., 32633 or EPSG:32633) used for GeoTIFF exports (especially in ASCII-only projects). Leave empty to inherit the CRS from the first loaded GeoTIFF.|simple
 
 gui.layout = group|Environment|Describe the spatial setup, i.e. how climate and site information should be arranged spatially. Typical uses are: <ul><li>no environment: single stand or generic landscapes</li><li>matrix mode: generic setups (e.g. for evaluation experiments)</li><li>grid mode: actual landscapes</li></ul> https://iland-model.org/simulation-extent#spatially_distributed_parameters
 model.world.environmentEnabled = boolean|false|Enable|If checked, the spatial distribution of several model parameters is loaded from an environment file. See keys below and the pages initialization and simulation extent for details.|simple

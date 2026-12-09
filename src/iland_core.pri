@@ -67,15 +67,8 @@ PRE_TARGETDEPS += $$join(parts_to_join_flow)
 
 LIBS += -L$$PLUGIN_PATH -liland_fire$$PLUGIN_SUFFIX -liland_wind$$PLUGIN_SUFFIX -liland_barkbeetle$$PLUGIN_SUFFIX -liland_flow$$PLUGIN_SUFFIX
 
-# FreeImage linking setup (for GeoTIFF image support)
-linux-g++ {
-    LIBS += -lfreeimage
-} else:macx {
-    INCLUDEPATH += /opt/homebrew/include /usr/local/include
-    LIBS += -L/opt/homebrew/lib -L/usr/local/lib -lfreeimage
-} else {
-    LIBS += -L$$THIRDPARTY_PATH\FreeImage -lFreeImage
-}
+# Static libtiff + zlib (GeoTIFF I/O with zero external runtime dependencies)
+include($$PWD/3rdparty/libtiff.pri)
 
 linux-icc*: {
     message("linux intel icc release")

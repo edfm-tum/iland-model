@@ -18,6 +18,7 @@ SOURCES += \
     test_main.cpp \
     test_expression.cpp \
     test_flow.cpp \
+    test_geotiff.cpp \
     test_grid.cpp \
     test_xmlhelper.cpp \
     test_data_stats.cpp \
@@ -28,6 +29,7 @@ SOURCES += \
 HEADERS += \
     test_expression.h \
     test_flow.h \
+    test_geotiff.h \
     test_grid.h \
     test_xmlhelper.h \
     test_data_stats.h \
