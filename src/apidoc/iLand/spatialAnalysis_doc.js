@@ -10,7 +10,7 @@ Example
     // create an object (only once)
     var spatial_analysis = new SpatialAnalysis();
     // save data
-    spatial_analysis.saveRumpleGrid('temp/rumple.asc');
+    spatial_analysis.saveRumpleGrid('temp/rumple.tif');
 
 @module iLand
 @class SpatialAnalysis
@@ -60,7 +60,7 @@ The resulting grid provides for each 100m cell a fraction of 'covered' pixels.
 
 /**
 Calculate the Rumple-Index for the landscape with a spatial resolution of 10m (i.e., the cells of the iLand height grid)
-and extract a 100m grid (average over the 10m cells). Store the grid to `filename` (ESRI ASCII format).
+and extract a 100m grid (average over the 10m cells). Store the grid to `filename` as GeoTIFF (`.tif`/`.tiff`) or ESRI ASCII format. See [File Formats](https://iland-model.org/file_formats#raster-files).
 
 The Rumple-Index is a spatial index relating surface area to ground area.
 In forestry, it is a indicator of vertical heterogeneity. In iLand, the Rumple Index is
@@ -102,7 +102,7 @@ See also: {{#crossLink "SpatialAnalysis/patches:method"}}{{/crossLink}}
     // now run the patch analysis and keep damaged areas >4 px
     wind_grid = SpatialAnalysis.patches(wind_grid, 5);
     // save the patches grid to the output directory and a user code given in the XML file
-    wind_grid.save( Globals.defaultDirectory('output') + Globals.setting('user.code')+ '_stormDamage_v' + v + '.asc' );
+    wind_grid.save( Globals.defaultDirectory('output') + Globals.setting('user.code')+ '_stormDamage_v' + v + '.tif' );
     // save also a list of the extracted patch sizes
     Globals.saveTextFile(Globals.defaultDirectory('output') + Globals.setting('user.code')+ '_stormPatches_v' + v + '.txt', SpatialAnalysis.patchsizes + "\n");
 

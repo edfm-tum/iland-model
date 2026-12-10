@@ -1,0 +1,167 @@
+---
+title: "File Formats"
+---
+
+iLand uses a small set of standard, cross-platform file formats for spatial grids, tabular inputs, model configuration, and databases. For details on how relative and default paths are resolved for these files, see [Filenames and Paths](filenames-and-paths.qmd).
+
+## Overview
+
+| Data Type | Primary Format | File Extensions | Typical Use Cases |
+| :--- | :--- | :--- | :--- |
+| Spatial rasters | GeoTIFF (recommended) | `.tif`, `.tiff` | Stand grid, DEM, environment grid, height grid, wind topography, JavaScript `Grid`/`Map` I/O |
+| Spatial rasters (legacy) | ESRI ASCII Grid | `.asc`, `.txt` | Human-readable or legacy raster inputs and exports |
+| Tabular text | CSV / delimited text | `.csv`, `.txt` | Environment tables, tree & sapling initialization, time events, ABE stand tables |
+| Configuration | XML | `.xml` | Main [project configuration file](project-file.qmd) |
+| Databases | SQLite | `.sqlite`, `.db` | Species parameters, daily climate time series, simulation outputs, vegetation snapshots |
+| Scripts & light patterns | JavaScript / binary LIP | `.js`, `.bin` | [Scripting](iland-scripting.qmd) & ABE programs; pre-calculated [Light Influence Patterns](individual-tree-light-availability.qmd) |
+
+## Raster Files (GeoTIFF & ESRI ASCII) {#raster-files}
+
+GeoTIFF is the recommended, first-class raster format in iLand. Compared to plain-text ASCII grids, GeoTIFF files are much smaller on disk due to lossless compression, faster to read and write, preserve exact numeric data types and `NoData` metadata, and carry Coordinate Reference System (CRS) information. ESRI ASCII Grid files remain fully supported for backward compatibility and human-readable inspection.
+
+iLand selects the raster format automatically from the file extension: filenames ending in `.tif` or `.tiff` (case-insensitive) are read and written as GeoTIFF, while all other extensions (such as `.asc` or `.txt`) are handled as ESRI ASCII Grid.
+
+::: {.callout-note}
+### Coordinate alignment
+iLand performs no on-the-fly GIS reprojection and assumes flat, projected metric coordinates (units in meters, square pixels). All spatial rasters in a project must share the same projected coordinate system. Real-world raster coordinates are mapped to iLand's local coordinate system using the offset and rotation defined in `model.world.location` (see [Landscape Setup](landscape-setup.qmd)).
+:::
+
+### GeoTIFF (`.tif`, `.tiff`) {#geotiff}
+
+iLand includes a native GeoTIFF engine built directly into the executable (`libtiff` and `zlib`), with zero external runtime dependencies on Windows, Linux, and macOS.
+
+| Capability | Reading | Writing |
+| :--- | :--- | :--- |
+| Pixel data types | `uint8`, `int8`, `uint16`, `int16`, `uint32`, `int32`, `float32`, `float64` | All 8 types; automatically chosen from the internal grid type |
+| Compression | Uncompressed, LZW, DEFLATE / Adobe DEFLATE, PackBits | DEFLATE (default, lossless zlib) |
+| Predictors | Predictor `1` (none), `2` (horizontal differencing), `3` (floating-point) | Automatic: Predictor `3` for `float32`/`float64`, Predictor `2` for 16/32-bit integers, none for 8-bit |
+| Layout & orientation | Stripped and tiled rasters (including partial edge tiles); north-up (`TOPLEFT`) and south-up (`BOTLEFT`) | Standard north-up stripped GeoTIFF (~64 KiB strips) |
+| Georeferencing | `ModelPixelScaleTag` + `ModelTiepointTag`, or axis-aligned `ModelTransformationTag` (including `RasterPixelIsPoint` half-pixel adjustment) | Exact per-grid origin (`ModelTiepointTag`) and cell size (`ModelPixelScaleTag`) written independently on every export |
+| NoData (`GDAL_NODATA`) | Parses numeric values (e.g., `-9999`, `-3.4e38`, `255`, `65535`) and `"nan"` (plus IEEE `NaN`) and maps them to iLand's internal null value | Writes `GDAL_NODATA` automatically for the target data type |
+| Large files (BigTIFF) | Classic TIFF and BigTIFF | Automatically switches to BigTIFF when uncompressed raster data exceeds 3.5 GB |
+
+Every GeoTIFF export writes its own extent and cell size directly from the exported grid. Exports work seamlessly across different resolutions (`2 m`, `10 m`, `100 m`, etc.) and even in ASCII-only projects without any template `.tif` file.
+
+::: {.callout-note}
+### Compatibility constraints for input GeoTIFFs
+Input GeoTIFFs must contain a single band (`SamplesPerPixel == 1`; multi-band RGB/RGBA images are rejected) and have square, axis-aligned pixels (non-square pixels and rotated `ModelTransformationTag` rasters are rejected). Optional codecs such as JPEG, ZSTD, LZMA, WebP, and LERC are not compiled in to keep the binary self-contained; when exporting GeoTIFFs from QGIS, GDAL, or R, choose DEFLATE, LZW, PackBits, or uncompressed (`NONE`).
+
+Example in R using `terra`:
+```r
+library(terra)
+writeRaster(r, "stand_grid.tif", datatype = "INT4S", gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2"))
+```
+:::
+
+### Coordinate Reference Systems & EPSG Codes {#crs-and-epsg}
+
+An EPSG code is a standardized numeric identifier for a Coordinate Reference System (CRS)—for example `EPSG:32633` (WGS 84 / UTM zone 33N), `EPSG:3035` (ETRS89-extended / LAEA Europe), or `EPSG:26910` (NAD83 / UTM zone 10N). Because iLand operates in metric coordinates, always use a projected metric CRS rather than geographic latitude/longitude coordinates (such as `EPSG:4326`).
+
+You can set the CRS explicitly in the project file under `model.world.location.epsg` using either `"32633"` or `"EPSG:32633"` (case-insensitive). This is especially useful in ASCII-only projects (which otherwise carry no CRS tags) or when you want to guarantee a specific EPSG code on all exports:
+
+```xml
+<location>
+    <x>-39539</x>
+    <y>215800</y>
+    <z>0</z>
+    <rotation>0</rotation>
+    <epsg>EPSG:32633</epsg> <!-- optional -->
+</location>
+```
+
+If `model.world.location.epsg` is left empty, iLand caches the GeoTIFF CRS tags (`GeoKeyDirectoryTag`, `GeoDoubleParamsTag`, `GeoAsciiParamsTag`) from the first GeoTIFF loaded during setup and writes them verbatim to subsequent GeoTIFF exports, preserving both standard EPSG definitions and custom projections. If neither `model.world.location.epsg` nor a loaded GeoTIFF provides CRS metadata, exported GeoTIFFs still include exact world-coordinate origin and cell-size tags and omit CRS tags cleanly. When `model.world.location.epsg` is set and an input GeoTIFF carries a different EPSG code, iLand logs a warning and keeps the configured EPSG code for exports.
+
+### ESRI ASCII Grid (`.asc`, `.txt`) {#esri-ascii-grid}
+
+ESRI ASCII grids store a 6-line metadata header followed by space-separated raster rows ordered from north (top) to south (bottom):
+
+```text
+ncols         4
+nrows         3
+xllcorner     350000
+yllcorner     5250000
+cellsize      10
+NODATA_value  -9999
+101 101 102 -9999
+101 102 102 103
+-9999 103 103 103
+```
+
+Header keys (`ncols`, `nrows`, `xllcorner`, `yllcorner`, `cellsize`, `NODATA_value`) are parsed case-insensitively, and leading blank lines and `#` comment lines before the header are skipped. Exported ESRI ASCII grids always write `NODATA_value -9999`. Because ESRI ASCII files carry no CRS or EPSG metadata, set `model.world.location.epsg` if you also export GeoTIFFs from the same project.
+
+::: {.callout-tip}
+### GeoTIFF in JavaScript grid exports
+Core raster export APIs—such as [`Globals.gridToFile()`](../apidoc/classes/iland/globals.qmd#gridtofile), [`Grid.save()`](../apidoc/classes/iland/grid.qmd#save), [`Fire.gridToFile()`](fire-module.qmd#functions), and [`SpatialAnalysis.saveRumpleGrid()`](../apidoc/classes/iland/spatialanalysis.qmd#saverumplegrid)—write GeoTIFF whenever the filename ends with `.tif` or `.tiff`. Legacy helpers that still write ESRI ASCII only (`Wind.gridToFile()`, `BarkBeetle.gridToFile()`, `SpatialAnalysis.saveCrownCoverGrid()`) can be exported as GeoTIFF by retrieving the `Grid` object first (for example, `Wind.grid('edge').save('temp/fetch.tif')` or `BarkBeetle.grid('dead').save('temp/bb_dead.tif')`).
+:::
+
+## Tabular Text Files (CSV) {#tabular-text-files-csv}
+
+iLand uses plain-text delimited tables (`.csv`, `.txt`) for [environment files](simulation-extent.qmd#spatially-distributed-parameters), [tree and sapling initialization](initialize-trees.qmd), [time events](time-events.qmd), [ABE stand/agent tables](abe-spatial-setup.qmd), and custom scripting tables via [`CSVFile`](../apidoc/classes/iland/csvfile.qmd).
+
+The first non-comment line defines the column headers. iLand auto-detects the delimiter by inspecting that header line and counting occurrences of tab (`\t`), semicolon (`;`), comma (`,`), and space (` `); whichever of `\t`, `;`, or `,` occurs most frequently is selected, falling back to single space (` `) if none of those appear. In practice, using semicolon (`;`), comma (`,`), or tab (`\t`) consistently works best—avoid mixing delimiters within a file, aligning columns with multiple spaces, or placing the delimiter character inside quoted values.
+
+Leading comment lines starting with `#` (as well as legacy `<` tag lines in single-tree initialization files) at the top of the file and trailing blank lines are ignored automatically; avoid placing `#` comment lines inside the data body of general tables such as environment or time-event files. Surrounding double quotes (`"`) around headers or values are stripped, and leading or trailing spaces on unquoted cells are trimmed. Always use a period (`.`) as the decimal separator (e.g., `12.5`, never `12,5`), and save files as plain UTF-8 text (without BOM) using either Unix (`\n`) or Windows (`\r\n`) line endings.
+
+Example environment table (semicolon-delimited):
+
+```text
+# Environment table linking resource units to climate tables and soil properties
+id;model.climate.tableName;model.site.soilDepth;model.site.availableNitrogen
+1;clim_low;55;65.5
+2;clim_high;40;48.0
+```
+
+## XML Project File (`.xml`) {#xml-project-file}
+
+Every iLand simulation is configured by a single UTF-8 XML project file rooted at `<project>`, containing `<system>`, `<model>`, `<modules>`, `<output>`, and `<user>` sections. You can edit it either through the Edit Settings dialog in the iLand GUI or directly in a text editor; standard XML comments (`<!-- comment -->`) placed above a setting are also parsed and displayed in the GUI settings editor. For full structure and key documentation, see [Project File Structure](project-file.qmd), [Project Settings Reference](project-file-reference.qmd), and [Filenames and Paths](filenames-and-paths.qmd).
+
+## SQLite Databases (`.sqlite`, `.db`) {#sqlite-databases}
+
+iLand uses [SQLite](https://www.sqlite.org/)—a lightweight, serverless, single-file relational database—for both large structured inputs and simulation outputs:
+
+* Species parameter database (`system.database.in`): tree species tables ([Species Parameters](species-parameter.qmd))
+* Climate database (`system.database.climate`): daily meteorological time-series tables ([Climate Data](climatedata.qmd))
+* Output database (`system.database.out`): simulation result tables and `runinfo` metadata ([Outputs](outputs.qmd), [Organizing Outputs](organizing-outputs.qmd))
+* Vegetation snapshots: full model state archives created and loaded via `saveModelSnapshot()` and `loadModelSnapshot()` ([Snapshots](initialize-trees.qmd#snapshots))
+
+### Opening and Inspecting SQLite Files
+
+Cross-platform GUI tools such as [DB Browser for SQLite](https://sqlitebrowser.org/) and [SQLiteStudio](https://sqlitestudio.pl/) let you browse schemas, run SQL queries, and import or export CSV tables (see also [Software Tools](software-tools.qmd)). For simulation results, you can also open `.sqlite` output files directly in the iLand Viewer via *Open DB...* on the Output visualization tab to inspect built-in charts and maps (see [Result Visualization](result-visualization.qmd)). From a terminal, the `sqlite3` command-line tool lets you inspect tables and run queries directly:
+
+```bash
+sqlite3 output/output.sqlite ".tables"
+sqlite3 output/output.sqlite "SELECT year, species, volume_m3 FROM stand LIMIT 10;"
+```
+
+### Reading and Writing SQLite in R and Python
+
+In R using `DBI` and `RSQLite` (see [Climate Data](climatedata.qmd#importing-data-into-a-climate-data-base) for a full climate-table import example):
+
+```r
+library(DBI)
+library(RSQLite)
+
+con <- dbConnect(RSQLite::SQLite(), "output/output.sqlite")
+dbListTables(con)
+stand <- dbReadTable(con, "stand")
+dbDisconnect(con)
+```
+
+In Python using the built-in `sqlite3` module and `pandas`:
+
+```python
+import sqlite3
+import pandas as pd
+
+with sqlite3.connect("output/output.sqlite") as con:
+    stand = pd.read_sql_query("SELECT * FROM stand", con)
+```
+
+::: {.callout-tip}
+### Performance tip for building large SQLite databases
+When inserting or updating many rows (such as daily climate tables across many years or stations), wrap your statements inside an explicit transaction (`BEGIN TRANSACTION; ... COMMIT;`). Without a transaction, SQLite flushes each row to disk individually and writes can be orders of magnitude slower.
+:::
+
+## Other Project Files {#other-files}
+
+JavaScript files (`.js`) are used for management scripts, [ABE](abe.qmd) Stand Treatment Programs, custom event handlers, and post-processing (see [iLand Scripting](iland-scripting.qmd) and the [JavaScript API Reference](../apidoc/index.qmd)). Binary Light Influence Pattern files (`.bin`) store pre-computed tree shading kernels generated with [LightRoom](lightroom.qmd) and referenced in the species parameter table (`LIPFile`).

@@ -33,4 +33,4 @@ Main principles are:
 ### 3rd party components
 
 * MersenneTwister.h - an implementation of a high-quality pseudo-random number generator under a BSD license: <http://www-personal.umich.edu/~wagnerr/MersenneTwister.html> - works great!
-* FreeImage - an open-source library to support reading and writing of GeoTIFF raster GIS data files: <https://freeimage.sourceforge.io/>
+* `libtiff` & `zlib` - statically linked libraries for reading and writing compressed GeoTIFF raster GIS files with zero external runtime dependencies.

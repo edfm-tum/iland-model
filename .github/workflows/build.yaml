@@ -114,7 +114,7 @@ jobs:
           
           # 6. Setup .desktop file and icon (required by linuxdeployqt for AppImage creation)
           echo -e "[Desktop Entry]\nName=iLand\nExec=iland\nIcon=iland\nType=Application\nCategories=Science;" > AppDir/iland.desktop
-          touch AppDir/iland.png
+          cp src/iland/res/iLand512.png AppDir/iland.png
 
           # Keep only the SQLite driver; delete all others (Mimer, ODBC, PostgreSQL, etc.) to prevent ldd failures
           find $QT_DIR/plugins/sqldrivers/ -type f -not -name 'libqsqlite.so' -delete
@@ -140,7 +140,7 @@ jobs:
           mkdir -p AppDirConsole/usr/bin
           cp src/ilandc/build/release/ilandc AppDirConsole/usr/bin/
           echo -e "[Desktop Entry]\nName=ilandc\nExec=ilandc\nIcon=iland\nType=Application\nCategories=Science;\nTerminal=true" > AppDirConsole/ilandc.desktop
-          touch AppDirConsole/iland.png
+          cp src/iland/res/iLand512.png AppDirConsole/iland.png
 
           ./linuxdeployqt-continuous-x86_64.AppImage AppDirConsole/usr/bin/ilandc -appimage -unsupported-allow-new-glibc
 

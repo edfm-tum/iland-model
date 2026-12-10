@@ -326,13 +326,48 @@ void TestGeoTIFF::multiResolutionAndCrsPreservation()
 
 void TestGeoTIFF::epsgConfigAndClashHandling()
 {
-    // GeoCrs helpers
+    // GeoCrs helpers & description()
+    QCOMPARE(GeoCrs().description(), std::string("none"));
+
     const GeoCrs proj = GeoCrs::fromEpsg(32633);
     QCOMPARE(proj.epsgCode(), 32633);
     QVERIFY(!proj.isPixelIsPoint());
+    QCOMPARE(proj.description(), std::string("EPSG:32633 (Projected, PixelIsArea)"));
 
     const GeoCrs geog = GeoCrs::fromEpsg(4326, true);
     QCOMPARE(geog.epsgCode(), 4326);
+    QCOMPARE(geog.description(), std::string("EPSG:4326 (Geographic, PixelIsArea)"));
+
+    {
+        GeoCrs withCitation;
+        withCitation.geoAsciiParams = "WGS 84 / UTM zone 33N|";
+        withCitation.geoKeyDirectory = {
+            1, 1, 0, 5,
+            1024, 0, 1, 1,
+            1025, 0, 1, 1,
+            3072, 0, 1, 32633,
+            3073, 34737, static_cast<uint16_t>(withCitation.geoAsciiParams.size()), 0,
+            3076, 0, 1, 9001
+        };
+        QCOMPARE(withCitation.description(),
+                 std::string("EPSG:32633, \"WGS 84 / UTM zone 33N\" (Projected, PixelIsArea, units: m)"));
+    }
+
+    {
+        GeoCrs customProj;
+        customProj.geoAsciiParams = "MGI Austria|";
+        customProj.geoKeyDirectory = {
+            1, 1, 0, 5,
+            1024, 0, 1, 1,
+            1025, 0, 1, 1,
+            1026, 34737, static_cast<uint16_t>(customProj.geoAsciiParams.size()), 0,
+            2048, 0, 1, 4312,
+            3072, 0, 1, 32767
+        };
+        const std::string customDesc = customProj.description();
+        QVERIFY(customDesc.find("custom/user-defined (Geog EPSG:4312)") != std::string::npos);
+        QVERIFY(customDesc.find("\"MGI Austria\"") != std::string::npos);
+    }
 
     QCOMPARE(GeoCrs::parseEpsgString("32633"), 32633);
     QCOMPARE(GeoCrs::parseEpsgString("EPSG:32633"), 32633);
@@ -363,15 +398,31 @@ void TestGeoTIFF::epsgConfigAndClashHandling()
         QVERIFY(src.saveToFile(clashPath.toUtf8().toStdString()));
     }
 
+    // Inferred CRS source tracking vs explicit override
+    GeoTIFF::clearProjection();
+    QVERIFY(GeoTIFF::defaultCrsSource().empty());
+    {
+        Grid<float> inferred;
+        QVERIFY(inferred.loadGridFromGeoTIFF(clashPath));
+        QCOMPARE(GeoTIFF::defaultCrs().epsgCode(), 25833);
+        QVERIFY(!GeoTIFF::hasExplicitDefaultCrs());
+        QCOMPARE(GeoTIFF::defaultCrsSource(), clashPath.toUtf8().toStdString());
+    }
+
     // Configure explicit EPSG:32633 (like model.world.location.epsg)
     GeoTIFF::setDefaultEpsg(32633);
     QVERIFY(GeoTIFF::hasExplicitDefaultCrs());
+    QVERIFY(GeoTIFF::defaultCrsSource().empty());
 
     // Loading EPSG:25833 must warn (not throw) and preserve explicit EPSG:32633 for exports
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression("EPSG:25833.*EPSG:32633"));
     Grid<float> loaded;
     QVERIFY(loaded.loadGridFromGeoTIFF(clashPath));
     QCOMPARE(GeoTIFF::defaultCrs().epsgCode(), 32633);
+
+    GeoTIFF::clearProjection();
+    QVERIFY(GeoTIFF::defaultCrsSource().empty());
+    GeoTIFF::setDefaultEpsg(32633);
 
     const QString exportPath = tmpDir.filePath("exported_keeps_32633.tif");
     QVERIFY(gridToFile(loaded, exportPath));

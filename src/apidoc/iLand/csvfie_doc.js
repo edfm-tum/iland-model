@@ -3,7 +3,7 @@ The `CSVFile` is a helper class to load and process tabular data which is stored
 
 The type of delimiter is auto-detected from the first lines of the file. Possible delimeters are `;`, `,`, a tabulator (\t) or space(s).
 
-Lines beginning with `#` are and empty lines are ignored. Quotes around (`"`) values are removed. Both Linux (\n) and Windows (\r\n) line ending characters are supported.
+Leading comment lines beginning with `#` and trailing empty lines are ignored. Quotes around (`"`) values are removed. Both Linux (\n) and Windows (\r\n) line ending characters are supported. See also [File Formats](https://iland-model.org/file_formats#tabular-text-files-csv).
 
 All indices are 0-based (e.g., valid rows are 0..rowCount-1).
 

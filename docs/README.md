@@ -24,6 +24,9 @@ To compile the entire site into static HTML assets:
 quarto render
 ```
 
+### Writing Style
+When writing or updating wiki pages (`docs/wiki/`), prefer flowing prose paragraphs consistent with the rest of the wiki. Use bullet lists and bold formatting sparingly—only when enumerating genuinely distinct items where a list or emphasis clearly improves readability.
+
 ---
 
 ## 2. Structure of the Source Files

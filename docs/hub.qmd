@@ -250,6 +250,7 @@ Welcome to the central portal for navigating the **iLand** (individual-based for
       <div class="card-body">
         <h4 class="card-title text-primary"><i class="bi bi-journal-text"></i> Core Reference</h4>
         <ul class="small ps-3">
+          <li><a href="wiki/file_formats.html">File Formats (GeoTIFF, CSV, SQLite, XML)</a></li>
           <li><a href="wiki/project-file.html">Project File (XML Schema)</a></li>
           <li><a href="wiki/species-parameter.html">Species Parameters list</a></li>
           <li><a href="wiki/tree-variables.html">Individual Tree Variables</a></li>

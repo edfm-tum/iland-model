@@ -58,6 +58,9 @@ struct GeoCrs
     /// Extract EPSG code from geoKeyDirectory if present (0 if absent or user-defined/custom).
     int epsgCode() const;
 
+    /// Human-readable CRS summary (e.g., "EPSG:32633 (Projected, PixelIsArea)" or "none").
+    std::string description() const;
+
     /// Returns true when GTRasterTypeGeoKey (1025) is explicitly RasterPixelIsPoint (2).
     bool isPixelIsPoint() const;
 
@@ -103,6 +106,7 @@ public:
     static void setDefaultCrs(const GeoCrs &crs, bool isExplicit = true);
     static void setDefaultEpsg(int epsgCode, bool geographic = false);
     static const GeoCrs &defaultCrs();
+    static const std::string &defaultCrsSource();
     static bool hasExplicitDefaultCrs();
 
     // --- Reading (UTF-8 path; internally uses TIFFOpenWExt on Windows) ---
@@ -158,6 +162,7 @@ public:
 
 private:
     static GeoCrs sDefaultCrs;
+    static std::string sDefaultCrsSource;
     static bool sExplicitCrs;
 
     std::vector<uint8_t> mBuffer; // South-to-north raw samples matching mDType

@@ -9,7 +9,7 @@ title: "ClimateData"
 ## Format of climate input data
 
 
-iLand uses climate data on a daily basis. Climate data is stored in a [SQLite database](software-tools.qmd) with a fixed naming convention. The location of the climate database as well as additional options are configured in the [project file](project-file.qmd). The CO2 concentration is considered to be constant for the whole simulated landscape and set using the *model.climate.co2concentration* setting.
+iLand uses climate data on a daily basis. Climate data is stored in a [SQLite database](file_formats.qmd#sqlite-databases) with a fixed naming convention. The location of the climate database as well as additional options are configured in the [project file](project-file.qmd). The CO2 concentration is considered to be constant for the whole simulated landscape and set using the *model.climate.co2concentration* setting.
 
 
 | **name** | **description** |

@@ -15,6 +15,9 @@ Welcome to the **iLand Reference & Resources** portal. Here you will find struct
           Technical specifications for setting up the main XML simulation project file and defining species-specific parameters.
         </p>
         <div class="list-group list-group-flush mb-3">
+          <a href="file_formats.html" class="list-group-item list-group-item-action bg-transparent px-0 py-2">
+            <strong>File Formats:</strong> GeoTIFF &amp; ESRI ASCII rasters, CSV tables, XML configuration, and SQLite databases.
+          </a>
           <a href="project-file.html" class="list-group-item list-group-item-action bg-transparent px-0 py-2">
             <strong>Project File Structure:</strong> General XML structure, tags, and file inclusion mechanism.
           </a>

@@ -1130,10 +1130,11 @@ inline void checkAndLogGeoTiffLoad(const GeoTIFF &tif, const QString &fileName)
                               .arg(fileName).arg(loadedEpsg).arg(cfgEpsg);
         }
     }
-    qInfo() << QString("Loaded TIF '%1', x/y: %2/%3, cellsize: %4, width: %5, height: %6, datatype %7")
+    qInfo() << QString("Loaded TIF '%1', x/y: %2/%3, cellsize: %4, width: %5, height: %6, datatype %7, CRS: %8")
                    .arg(fileName).arg(tif.ox()).arg(tif.oy())
                    .arg(tif.cellsize()).arg(tif.ncol()).arg(tif.nrow())
-                   .arg(static_cast<int>(tif.dataType()));
+                   .arg(static_cast<int>(tif.dataType()))
+                   .arg(QString::fromStdString(tif.crs().description()));
 }
 
 template<typename T>

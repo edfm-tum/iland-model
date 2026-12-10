@@ -84,7 +84,7 @@ The following settings are available:
 | **key** | **datatype** | **description** |
 | --- | --- | --- |
 | topoModifier | numeric | multiplier accounting for differences in local wind speed. The modifier is either resource unit specific (see [simulation extent](simulation-extent.qmd)) or defined by 10m pixel (see setting *topoGridFile*). The actual wind speed for a pixel is calculated by multiplying the modifier with the *speed*. |
-| topoGridFile | string | specifies a ASCII grid file containing the *topoModifier*. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder. |
+| topoGridFile | string | specifies a raster grid file ([GeoTIFF or ESRI ASCII](file_formats.qmd#raster-files)) containing the *topoModifier*. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder. |
 | topexModifierType | string | specifies the calculation mode for values for the *topoModifier*. Possible values are "additive" and "multiplicative", which is the default. If "additive", the 10m-wind speed is calculated as (*speed* + *topoModifier*) * *gustModifier*. |
 | gustModifier | numeric | defines the variation of the global wind speed between iterations of the model. The *gustModifier* is given as a fraction (e.g. 0.05). The base wind speed is modified for each iteration with a value from the range +/- *gustModifier* (e.g.: multiplied by 0.95 - 1.05). |
 | durationPerIteration | numeric | duration (minutes) of one iteration of the model, i.e. how long it takes to advance the frontline of the storm to the next (10m) pixel. The factor is used to scale the *duration* to a number of iterations used internally by the model. |
@@ -103,7 +103,7 @@ The following settings are available:
 ## GUI visualization and grid description
 
 
-The [wind module](wind-module.qmd) operates for most calculations on a 10x10m grid. iLand provides a variety of input and output variables on that level. These grids can either be viewed in the GUI or exported via Javascript to ASCII grids.
+The [wind module](wind-module.qmd) operates for most calculations on a 10x10m grid. iLand provides a variety of input and output variables on that level. These grids can either be viewed in the GUI or exported via Javascript as GeoTIFF (`Wind.grid(...).save('out.tif')`) or ESRI ASCII grids (`Wind.gridToFile(...)`).
 Available grids are:
 
 | **name** | **description** |
@@ -160,12 +160,14 @@ current_iteration: if given a value >=0, then only one iteration is calculated (
 
 
 **Wind.gridToFile(gridtype, filename)**
-This function saves a wind specific grid (specified by *gridtype*) in ESRI raster textfile format to *filename*. For possible values for *gridtype* see [#GUI_visualization_and_grid_description].
+This function saves a wind specific grid (specified by *gridtype*) in ESRI raster textfile format to *filename*. For possible values for *gridtype* see [#GUI_visualization_and_grid_description]. To export as GeoTIFF instead, use `Wind.grid(gridtype).save('output.tif')`.
 
 
 ```javascript
-// save the form of the fire in ESRI raster format
+// save the edge grid in ESRI raster format
   Wind.gridToFile('edge', 'temp/fetch.txt'); // default storage location: project root folder
+// or export as GeoTIFF via Wind.grid():
+  Wind.grid('edge').save('temp/fetch.tif');
 ```
 
 
@@ -189,11 +191,11 @@ The function resets and reloads the wind module. Very helpful for repeated simul
 
 ```javascript
 function manyEvents() {
-    Globals.set("modules.wind.topoGridFile", "gis/topo_grid_1.txt");
+    Globals.set("modules.wind.topoGridFile", "gis/topo_grid_1.tif");
     Wind.initialize(); // reload the wind module
     Wind.windEvent(20,235,100);
     // output processing omitted
-    Globals.set("modules.wind.topoGridFile", "gis/topo_grid_2.txt");
+    Globals.set("modules.wind.topoGridFile", "gis/topo_grid_2.tif");
     Wind.initialize();
     Wind.windEvent(20,235,100);
 }
@@ -201,7 +203,7 @@ function manyEvents() {
 
 
 **Wind.setTopexGrid(grid_file_name)**
-Sets the "topex grid" that defines the spatial pattern of wind speeds on the landscape (setting "topoGridFile"). The ASCII grid is provided with grid_file_name. Together with "on<x>beforeWind", this can be used to set event-specific wind speed grids for the landscape.
+Sets the "topex grid" that defines the spatial pattern of wind speeds on the landscape (setting "topoGridFile"). The raster grid ([GeoTIFF or ESRI ASCII](file_formats.qmd#raster-files)) is provided with grid_file_name. Together with "on<x>beforeWind", this can be used to set event-specific wind speed grids for the landscape.
 
 
 ```javascript

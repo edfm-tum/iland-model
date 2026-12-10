@@ -58,24 +58,6 @@ Get the iLand executable package from the [download](../download.qmd) page, sele
 Note that support for Mac is experimental. Here some infomation:
 
 Sometimes it is necessary to install Xcode (available on Mac App Store / installation with Terminal).
-Additionally, you need a package manager, such as Homebrew. Therefore, the following terminal command can be used:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
-
-Test your Homebrew version/installation:
-
-```bash
-brew --version
-```
-
-After installing Homebrew, "freeimage" is necessary. Use terminal to install with the following command:
-
-```bash
-brew install freeimage
-```
-
 We shortly tested iLand on functionality, bugs can occur. Tests done on Apple Silicon (M-chip).
 
 NOTE: If your Mac displays an error message saying that the file is corrupt, this may be due to security restrictions that prevent the execution of apps downloaded outside the official App Store. In this case, you need to adjust the security label of the file manually. To do so, open the .dmg file and drag the contained app into your Applications folder. Then, open the Terminal and run the following command:
@@ -94,7 +76,7 @@ You may be prompted to enter your password. After completing this step, the app 
 ## project files and folders
 
 
-For iLand, a **project** combines all the necessary settings and input files that are needed to run a simulation for a specific case. The different files that are needed by the model may (but not necessarily have to) be stored in a specific folder structure. Examples are [climate files](climatedata.qmd), files to [initialize trees](initialize-trees.qmd) or to [initialize the landscape](landscape-setup.qmd). The iLand packages contain example projects that demonstrate the organization.
+For iLand, a **project** combines all the necessary settings and input files that are needed to run a simulation for a specific case. The different files that are needed by the model may (but not necessarily have to) be stored in a specific folder structure. Examples are [climate files](climatedata.qmd), files to [initialize trees](initialize-trees.qmd) or to [initialize the landscape](landscape-setup.qmd). See [File Formats](file_formats.qmd) for a complete overview of supported file formats (GeoTIFF, ESRI ASCII, CSV, XML, SQLite). The iLand packages contain example projects that demonstrate the organization.
 The [project file](project-file.qmd) is a single file in a XML format that contains various model settings:
 
 * paths and locations to other data (see also [filenames and paths](filenames-and-paths.qmd))

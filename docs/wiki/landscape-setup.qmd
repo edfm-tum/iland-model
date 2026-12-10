@@ -11,7 +11,7 @@ This page describes the required steps and concepts for setting up a real landsc
 ## Defining the project area
 
 
-A real world project area is defined by a mix of GIS based data and other parameters/data. The GIS capabilities of iLand support grid files in the [ESRI text-based grid format](http://en.wikipedia.org/wiki/Esri_grid) as well as **GeoTIFF** files (supporting `INT16`, `INT32`, `FLOAT`, and `DOUBLE` data types). GeoTIFF files are much more memory-efficient and faster to process. iLand automatically extracts projection information from the first GeoTIFF it encounters, so it is important that all loaded GIS files share the same projection. The real world coordinates of the grid are transformed to the internal local coordinate system of iLand. The transformation is defined by the keys in the *model.world.location* section of the project file. The coordinate transformation is defined once and used for all grid files loaded for a model run. iLand performs no GIS projections and assumes flat metric coordinates.
+A real world project area is defined by a mix of GIS based data and other parameters/data. The GIS capabilities of iLand support **GeoTIFF** files (`.tif`, `.tiff` — recommended) as well as the [ESRI ASCII text-based grid format](http://en.wikipedia.org/wiki/Esri_grid). GeoTIFF files support all 8 integer and floating-point data types (`uint8`/`int8`, `uint16`/`int16`, `uint32`/`int32`, `float32`, `float64`), lossless compression, explicit `GDAL_NODATA` metadata, and BigTIFF, making them much more compact and faster to process than ASCII grids. iLand automatically inherits CRS metadata from the first GeoTIFF it loads (or uses the explicit `model.world.location.epsg` setting), so all loaded GIS files should share the same projected metric CRS (see [File Formats](file_formats.qmd#raster-files) for details). The real world coordinates of the grid are transformed to the internal local coordinate system of iLand via the keys in the *model.world.location* section of the project file. The coordinate transformation is defined once and used for all grid files loaded for a model run. iLand performs no GIS projections and assumes flat metric coordinates.
 The spatial resolution for input map files is not fixed; however, in most cases an internal grid aligned with the 10m height grid and clipped to the project area is derived from the input grid.
 Note that the same type of spatial input files is not only used for the set up of the initial stand structure, but also for, e.g., management.
 
@@ -26,18 +26,25 @@ The stand grid defines the spatial distribution of forest stands at the beginnin
 <img src="/img/landscape_setup.png" alt="Image" width="500" class="img-fluid" />
 
 The screenshot taken from a GIS application (e.g., ArcMap) shows the target landscape. The shown grid is derived from stand polygons and has a cell size of 10m. Blank pixels are not within the project area.
-Also indicated are the metric coordinates of the lower left corner of the project area. The black frame indicates the planned simulation area (i.e. 500m x 500m). The next step is to export the grid file with the same projection to the ESRI text file format.
+Also indicated are the metric coordinates of the lower left corner of the project area. The black frame indicates the planned simulation area (i.e. 500m x 500m). The next step is to export the grid file with the same projection as a **GeoTIFF** (`.tif`, recommended) or in ESRI ASCII format.
 
 The following snipped shows how to load this landscape into iLand:
 
 
 ```xml
 <!-- below the "model.world" node in the project XML file -->
-<location x="-39539" y="215800" z="0" rotation="0" />
-<standGrid enabled="true">gis/landscape_grid.txt</standGrid>
-
-<!-- GeoTIFF files are also supported: -->
-<!-- <standGrid enabled="true">gis/landscape_grid.tif</standGrid> -->
+<location>
+    <x>-39539</x>
+    <y>215800</y>
+    <z>0</z>
+    <rotation>0</rotation>
+    <!-- optional EPSG code for GeoTIFF exports (e.g., 32633 or EPSG:32633) -->
+    <!-- <epsg>EPSG:32633</epsg> -->
+</location>
+<standGrid>
+    <enabled>true</enabled>
+    <fileName>gis/landscape_grid.tif</fileName> <!-- GeoTIFF (recommended) or ESRI ASCII (.asc/.txt) -->
+</standGrid>
 ```
 
  
@@ -55,7 +62,7 @@ There are options for setting up the trees selected by the [tree initialization 
 ### *map* mode
 
 
-A simple CSV-style textfile defines for each stand ID the file name of a [stand initialization file](initialize-trees.qmd). This data file is referred to by the key *model.init.mapFileName* and is expected to contain two columns named *id* and *filename* with pairs of stand IDs and stand file names, respectively.
+A simple [CSV-style textfile](file_formats.qmd#tabular-text-files-csv) defines for each stand ID the file name of a [stand initialization file](initialize-trees.qmd). This data file is referred to by the key *model.init.mapFileName* and is expected to contain two columns named *id* and *filename* with pairs of stand IDs and stand file names, respectively.
 Each file in that list is loaded into the corresponding stand if *model.initialization.mode* is set to *map* and valid stand grid and *mapFileName* input data files are provided. Currently, only the distribution/iland mode of initalization files is supported. Tree numbers are always interpreted as trees per hectare and scaled to the actual area of the stand.
 
 Example for a init file (Note that not every possible stand is assigned a init file):

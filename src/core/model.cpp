@@ -476,6 +476,19 @@ void Model::setupSpace()
     } else  {
         throw IException("resourceUnitsAsGrid MUST be set to true - at least currently :)");
     }
+
+    if (GeoTIFF::defaultCrs().isValid()) {
+        const QString desc = QString::fromStdString(GeoTIFF::defaultCrs().description());
+        if (GeoTIFF::hasExplicitDefaultCrs()) {
+            qInfo() << QString("Landscape CRS: %1 (source: model.world.location.epsg)").arg(desc);
+        } else {
+            const QString src = QString::fromStdString(GeoTIFF::defaultCrsSource());
+            qInfo() << QString("Landscape CRS: %1 (source: %2)").arg(desc, src.isEmpty() ? QStringLiteral("GeoTIFF") : src);
+        }
+    } else {
+        qInfo() << "Landscape CRS: none (no model.world.location.epsg configured and no GeoTIFF CRS loaded; GeoTIFF exports will omit CRS tags)";
+    }
+
     mSetup = true;
 }
 

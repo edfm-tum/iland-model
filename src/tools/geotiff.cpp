@@ -55,13 +55,19 @@ constexpr uint32_t TAG_GEODOUBLEPARAMS    = 34736;
 constexpr uint32_t TAG_GEOASCIIPARAMS     = 34737;
 constexpr uint32_t TAG_GDAL_NODATA        = 42113;
 
-constexpr uint16_t GEOKEY_GTMODELTYPE      = 1024;
-constexpr uint16_t GEOKEY_GTRASTERTYPE     = 1025;
-constexpr uint16_t GEOKEY_GEOGRAPHICTYPE   = 2048;
-constexpr uint16_t GEOKEY_PROJECTEDCSTYPE  = 3072;
+constexpr uint16_t GEOKEY_GTMODELTYPE         = 1024;
+constexpr uint16_t GEOKEY_GTRASTERTYPE        = 1025;
+constexpr uint16_t GEOKEY_GTCITATION          = 1026;
+constexpr uint16_t GEOKEY_GEOGRAPHICTYPE      = 2048;
+constexpr uint16_t GEOKEY_GEOG_CITATION       = 2049;
+constexpr uint16_t GEOKEY_GEOG_ANGULAR_UNITS  = 2054;
+constexpr uint16_t GEOKEY_PROJECTEDCSTYPE     = 3072;
+constexpr uint16_t GEOKEY_PCS_CITATION        = 3073;
+constexpr uint16_t GEOKEY_PROJ_LINEAR_UNITS   = 3076;
 
 constexpr uint16_t MODEL_TYPE_PROJECTED    = 1;
 constexpr uint16_t MODEL_TYPE_GEOGRAPHIC   = 2;
+constexpr uint16_t MODEL_TYPE_GEOCENTRIC   = 3;
 constexpr uint16_t RASTER_PIXEL_IS_AREA    = 1;
 constexpr uint16_t RASTER_PIXEL_IS_POINT   = 2;
 constexpr uint16_t GEO_USER_DEFINED        = 32767;
@@ -366,6 +372,130 @@ int GeoCrs::epsgCode() const
     return geographicCode;
 }
 
+std::string GeoCrs::description() const
+{
+    if (!isValid() || geoKeyDirectory.size() < 4)
+        return "none";
+    const uint16_t numKeys = geoKeyDirectory[3];
+    if (geoKeyDirectory.size() < 4 + static_cast<size_t>(numKeys) * 4)
+        return "none";
+
+    uint16_t modelType = 0;
+    uint16_t rasterType = 0;
+    uint16_t geogEpsg = 0;
+    uint16_t projEpsg = 0;
+    uint16_t projLinearUnits = 0;
+    uint16_t geogAngularUnits = 0;
+    std::string gtCitation;
+    std::string pcsCitation;
+    std::string geogCitation;
+
+    auto extractAscii = [&](uint16_t offset, uint16_t count) -> std::string {
+        const size_t avail = geoAsciiParams.size() - offset;
+        const size_t len = std::min(static_cast<size_t>(count), avail);
+        std::string s = geoAsciiParams.substr(offset, len);
+        while (!s.empty() && (s.back() == '\0' || s.back() == '|' ||
+                              std::isspace(static_cast<unsigned char>(s.back())))) {
+            s.pop_back();
+        }
+        return trimAscii(s);
+    };
+
+    for (uint16_t i = 0; i < numKeys; ++i) {
+        const size_t base = 4 + static_cast<size_t>(i) * 4;
+        const uint16_t keyId    = geoKeyDirectory[base + 0];
+        const uint16_t location = geoKeyDirectory[base + 1];
+        const uint16_t count    = geoKeyDirectory[base + 2];
+        const uint16_t value    = geoKeyDirectory[base + 3];
+
+        if (location == 0 && count == 1) {
+            switch (keyId) {
+            case GEOKEY_GTMODELTYPE:        modelType = value; break;
+            case GEOKEY_GTRASTERTYPE:       rasterType = value; break;
+            case GEOKEY_GEOGRAPHICTYPE:     geogEpsg = value; break;
+            case GEOKEY_PROJECTEDCSTYPE:    projEpsg = value; break;
+            case GEOKEY_PROJ_LINEAR_UNITS:  projLinearUnits = value; break;
+            case GEOKEY_GEOG_ANGULAR_UNITS: geogAngularUnits = value; break;
+            default: break;
+            }
+        } else if (location == TAG_GEOASCIIPARAMS && count > 0 && value < geoAsciiParams.size()) {
+            switch (keyId) {
+            case GEOKEY_GTCITATION:    gtCitation = extractAscii(value, count); break;
+            case GEOKEY_PCS_CITATION:  pcsCitation = extractAscii(value, count); break;
+            case GEOKEY_GEOG_CITATION: geogCitation = extractAscii(value, count); break;
+            default: break;
+            }
+        }
+    }
+
+    std::string out;
+    bool hasEpsg = false;
+    if (projEpsg != 0 && projEpsg != GEO_USER_DEFINED) {
+        out = "EPSG:" + std::to_string(projEpsg);
+        hasEpsg = true;
+    } else if (geogEpsg != 0 && geogEpsg != GEO_USER_DEFINED) {
+        hasEpsg = true;
+        if (projEpsg == GEO_USER_DEFINED)
+            out = "custom/user-defined (Geog EPSG:" + std::to_string(geogEpsg) + ")";
+        else
+            out = "EPSG:" + std::to_string(geogEpsg);
+    } else {
+        out = "custom/user-defined";
+    }
+
+    const std::string &citation = !pcsCitation.empty() ? pcsCitation
+                                                       : (!gtCitation.empty() ? gtCitation : geogCitation);
+    if (!citation.empty())
+        out += ", \"" + citation + "\"";
+
+    std::vector<std::string> meta;
+    switch (modelType) {
+    case MODEL_TYPE_PROJECTED:  meta.push_back("Projected"); break;
+    case MODEL_TYPE_GEOGRAPHIC: meta.push_back("Geographic"); break;
+    case MODEL_TYPE_GEOCENTRIC: meta.push_back("Geocentric"); break;
+    case GEO_USER_DEFINED:      meta.push_back("UserDefined"); break;
+    default: break;
+    }
+
+    if (rasterType == RASTER_PIXEL_IS_AREA)
+        meta.push_back("PixelIsArea");
+    else if (rasterType == RASTER_PIXEL_IS_POINT)
+        meta.push_back("PixelIsPoint");
+
+    if (projLinearUnits != 0) {
+        if (projLinearUnits == 9001)
+            meta.push_back("units: m");
+        else if (projLinearUnits == 9002)
+            meta.push_back("units: ft");
+        else if (projLinearUnits == 9003)
+            meta.push_back("units: US survey ft");
+        else
+            meta.push_back("units: EPSG:" + std::to_string(projLinearUnits));
+    } else if (geogAngularUnits != 0) {
+        if (geogAngularUnits == 9102)
+            meta.push_back("units: deg");
+        else if (geogAngularUnits == 9101)
+            meta.push_back("units: rad");
+        else
+            meta.push_back("units: EPSG:" + std::to_string(geogAngularUnits));
+    }
+
+    if (!hasEpsg && citation.empty())
+        meta.push_back(std::to_string(numKeys) + " GeoKeys");
+
+    if (!meta.empty()) {
+        out += " (";
+        for (size_t i = 0; i < meta.size(); ++i) {
+            if (i > 0)
+                out += ", ";
+            out += meta[i];
+        }
+        out += ")";
+    }
+
+    return out;
+}
+
 bool GeoCrs::isPixelIsPoint() const
 {
     if (geoKeyDirectory.size() < 4)
@@ -432,6 +562,7 @@ int GeoCrs::parseEpsgString(const std::string &str)
 // ---------------------------------------------------------------------------
 
 GeoCrs GeoTIFF::sDefaultCrs;
+std::string GeoTIFF::sDefaultCrsSource;
 bool GeoTIFF::sExplicitCrs = false;
 
 GeoTIFF::GeoTIFF()
@@ -453,12 +584,14 @@ GeoTIFF::~GeoTIFF() = default;
 void GeoTIFF::clearProjection()
 {
     sDefaultCrs.clear();
+    sDefaultCrsSource.clear();
     sExplicitCrs = false;
 }
 
 void GeoTIFF::setDefaultCrs(const GeoCrs &crs, bool isExplicit)
 {
     sDefaultCrs = crs;
+    sDefaultCrsSource.clear();
     sExplicitCrs = isExplicit && crs.isValid();
 }
 
@@ -470,6 +603,11 @@ void GeoTIFF::setDefaultEpsg(int epsgCode, bool geographic)
 const GeoCrs &GeoTIFF::defaultCrs()
 {
     return sDefaultCrs;
+}
+
+const std::string &GeoTIFF::defaultCrsSource()
+{
+    return sDefaultCrsSource;
 }
 
 bool GeoTIFF::hasExplicitDefaultCrs()
@@ -733,6 +871,7 @@ void GeoTIFF::loadImage(const std::string &fileName)
     // Cache CRS from the first loaded GeoTIFF unless an explicit or prior CRS is already active
     if (!sExplicitCrs && !sDefaultCrs.isValid() && mCrs.isValid()) {
         sDefaultCrs = mCrs;
+        sDefaultCrsSource = fileName;
     }
 }
 

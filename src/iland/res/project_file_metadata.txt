@@ -159,17 +159,17 @@ model.world.location.epsg = string||EPSG code|Optional EPSG code of the projecte
 gui.layout = group|Environment|Describe the spatial setup, i.e. how climate and site information should be arranged spatially. Typical uses are: <ul><li>no environment: single stand or generic landscapes</li><li>matrix mode: generic setups (e.g. for evaluation experiments)</li><li>grid mode: actual landscapes</li></ul> https://iland-model.org/simulation-extent#spatially_distributed_parameters
 model.world.environmentEnabled = boolean|false|Enable|If checked, the spatial distribution of several model parameters is loaded from an environment file. See keys below and the pages initialization and simulation extent for details.|simple
 model.world.environmentMode = combo|grid;matrix|Mode|This settings determines how the environment file is interpreted. Possible values are grid and matrix. In grid-mode a GIS grid defines the spatial pattern, in matrix mode resource units are addressed using the resource unit index.|simple
-model.world.environmentGrid = file|grid filename|Grid|Filename of the GIS grid which is used in grid-mode. The grid contains integer IDs which are used to map the parameter values in the environment file to resource units within the landscape.|simple
+model.world.environmentGrid = file|grid filename|Grid|Filename of the raster grid (GeoTIFF or ESRI ASCII) which is used in grid-mode. The grid contains integer IDs which are used to map the parameter values in the environment file to resource units within the landscape.|simple
 model.world.environmentFile = file|environment filename|File|filename of the environment file. Default path is the project path.|simple
 
 gui.layout = group|DEM|a digital elevation model of the landscape (required for some submodules and visualization)
-model.world.DEM = file|DEM file|DEM file|If not empty, a digital elevation model is read from a file (ESRI ASCII raster).|simple
+model.world.DEM = file|DEM file|DEM file|If not empty, a digital elevation model is read from a file (GeoTIFF or ESRI ASCII raster).|simple
 
 gui.layout = layout|hl
 
 gui.layout = group|Stand grid|a GIS file describing stand "polygons" (rastered to 10m resolution). See also initalization of vegetation https://iland-model.org/initialize-trees
 model.world.standGrid.enabled = boolean|false|Enable|If checked, the stand grid is loaded and used.|simple
-model.world.standGrid.fileName = file|stand grid file|File path|Path to the stand grid file (ESRI ASCII format, relative to the project root). See also the section location, and landscape setup.|simple
+model.world.standGrid.fileName = file|stand grid file|File path|Path to the stand grid file (GeoTIFF or ESRI ASCII raster, relative to the project root). See also the section location, and landscape setup.|simple
 gui.layout = layout|hl
 gui.layout = group|Time Events|A mechanism to trigger events over time https://iland-model.org/time-events
 model.world.timeEventsEnabled = boolean|false|Enable|If true, the time event mechanism is enabled. Similar to the spatial parameter distribution, project settings can be linked to specific year to change.|simple
@@ -216,7 +216,7 @@ model.initialization.randomFunction = string|function expression|Random Function
 
 gui.layout = group|Height Grid|Constrain initalization with height data from remote sensing https://iland-model.org/initialize-trees#Using_LIDAR_based_maximum_tree_heights
 model.initialization.heightGrid.enabled = boolean|false|Enable|If true, the top height grid is used.|simple
-model.initialization.heightGrid.fileName = file|default system.path.init|File name|the ESRI ASCII file that holds the tree top heights (default path is system.path.init).|simple
+model.initialization.heightGrid.fileName = file|default system.path.init|File name|The raster file (GeoTIFF or ESRI ASCII) that holds the tree top heights (default path is system.path.init).|simple
 model.initialization.heightGrid.maxTries = numeric|10|Max. tries|The maximum number of attempts to find a suitable cell for a tree (default: 10).|simple
 model.initialization.heightGrid.fitFormula = string|polygon(x,0,0,0.8,1,1.1,1,1.25,0)|Fit formula|Equation that estimates the suitability of a target 10m cell based on the relative height of the tree compared to the top canopy height. default: polygon(x, 0,0, 0.8,1, 1.1, 1, 1.25,0).|simple
 
@@ -508,7 +508,7 @@ modules.wind.factorEdge = numeric||Factor|Factor Edge|simple
 gui.layout = layout|hl
 gui.layout = group| Topography
 modules.wind.topoModifier = numeric||Modifier|Multiplier accounting for differences in local wind speed. The modifier is either resource unit specific (see simulation extent) or defined by 10m pixel (see setting topoGridFile). The actual wind speed for a pixel is calculated by multiplying the modifier with the speed.|simple
-modules.wind.topoGridFile = file||Grid File|Specifies a ASCII grid file containing the topoModifier. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder.|simple
+modules.wind.topoGridFile = file||Grid File|Specifies a raster grid file (GeoTIFF or ESRI ASCII) containing the topoModifier. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder.|simple
 modules.wind.topexModifierType = combo|multiplicative;additive|Modifier Type|Specifies the calculation mode for values for the topoModifier. Possible values are "additive" and "multiplicative", which is the default. If "additive", the 10m-wind speed is calculated as (speed + topoModifier) * gustModifier.|simple
 
 gui.layout = layout|hl
@@ -739,7 +739,7 @@ gui.layout = group|Stand grid|Aggregated vegetation per species for each stand p
 output.standgrid.enabled = boolean|false|Enabled|Output of vegetation state aggregates on the level of stand polygons x species. Values are always aggregated per hectare of stockable forest area within each stand polygon. The output is created after the growth of the year, and for the initial state at 'startyear-1'.|simple
 output.standgrid.condition = function||Condition|Filter expression using variable 'year' to control output timing (e.g. 'in(year, 10, 20)')|simple
 output.standgrid.filter = function||Filter|Filter expression using variable 'id' to restrict output to specific stand IDs (e.g. 'in(id, 1, 2, 3)'). Negative stand IDs are always skipped.|simple
-output.standgrid.mapFileName = string||Map file name|Optional path to a custom ESRI raster or GeoTIFF polygon grid (defaults to model.world.standGrid if empty).|simple
+output.standgrid.mapFileName = string||Map file name|Optional path to a custom GeoTIFF or ESRI ASCII raster polygon grid (defaults to model.world.standGrid if empty).|simple
 
 gui.layout = group|Stand dead|Died trees in current year on the level of RU x species. https://iland-model.org/outputs#Dead_trees_by_species_RU
 output.standdead.enabled = boolean|true|Enabled|Died trees in current year on the level of RU x species. The output is created after the growth of the year, i.e. the growth of year trees are dying in is included! NPP and NPP_kg are not recorded for trees that are removed during management.|simple

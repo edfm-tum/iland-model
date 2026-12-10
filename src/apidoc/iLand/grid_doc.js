@@ -151,8 +151,7 @@ Grid = {
       */
 
     /**
-    Save to a file `file_name` as ESRI ASCII raster file or GeoTIFF. A TIF is created
-    when the file name ends with `.tif` or `.TIF`.
+    Save to a file `file_name` as GeoTIFF (when the file name ends with `.tif` or `.tiff`, case-insensitive) or ESRI ASCII raster. See [File Formats](https://iland-model.org/file_formats#raster-files).
 
 
     See also: {{#crossLink "Grid/load:method"}}{{/crossLink}}
@@ -162,7 +161,7 @@ Grid = {
       */
 
     /**
-    Load from a file `file_name` (ESRI ASCII raster grid). The `name` property is set to the base file name (without path and extension).
+    Load from a file `file_name` (GeoTIFF `.tif`/`.tiff` or ESRI ASCII raster grid). The `name` property is set to the base file name (without path and extension). See [File Formats](https://iland-model.org/file_formats#raster-files).
 
     See also: {{#crossLink "Grid/save:method"}}{{/crossLink}}
 
@@ -181,7 +180,7 @@ Grid = {
 
     @Example
     // create a new grid and load some data
-    var g = new Grid(Globals.path('gis/extra_grid.asc'));
+    var g = new Grid(Globals.path('gis/extra_grid.tif'));
     g.registerUI();
       */
 
@@ -205,7 +204,7 @@ Grid = {
         g.create(10,20,5); // populate with an empty grid with 50x100m
         g.setValue(4,5,-1); // modify the grid
         g.setOrigin(1000, 1000); // move the grid (the lower left corner) to the given coordinates
-        g.save("test.txt"); // save as ESRI raster file
+        g.save("test.tif"); // save as GeoTIFF (or use .asc/.txt for ESRI ASCII)
 
       */
 
@@ -279,7 +278,7 @@ Grid = {
     @Example
         var g = Globals.grid('height'); // get a grid with the right size / resolution, here 10m
         g.sumTrees('basalArea', 'species=piab'); //
-        g.save(Globals.path('temp/basal-area-spruce.asc'));
+        g.save(Globals.path('temp/basal-area-spruce.tif'));
       */
 
     /**
@@ -427,14 +426,14 @@ Grid = {
         g.create(10,20,5); // populate with an empty grid with 50x100m
         g.setValue(4,5,-1); // modify the grid
         g.setOrigin(1000, 1000); // move the grid (the lower left corner) to the given coordinates
-        g.save("test.txt"); // save as ESRI raster file
+        g.save("test.tif"); // save as GeoTIFF (or use .asc/.txt for ESRI ASCII)
 
       */
 
     /**
-    `load` loads a grid in ESRI ASCII format. The grid internally uses floating point precision. Furthermore, the grid is aligned to the iLand project area,
+    `load` loads a grid from GeoTIFF (`.tif`/`.tiff`) or ESRI ASCII format. The grid internally uses floating point precision. Furthermore, the grid is aligned to the iLand project area,
     but not clipped and the `cellsize` is retained (contrary to the {{#crossLink "MapGrid"}}{{/crossLink}}, which clips the grid to the project area and
-    resamples the content of the grid to a cellsize of 10m).
+    resamples the content of the grid to a cellsize of 10m). See [File Formats](https://iland-model.org/file_formats#raster-files).
 
     See also: {{#crossLink "Grid/create:method"}}{{/crossLink}}, {{#crossLink "Grid/setOrigin:method"}}{{/crossLink}}
 
@@ -443,7 +442,7 @@ Grid = {
     @return {boolean} returns true on success
     @Example
         var g = new Grid(); // create a grid
-        g.load('gis/biggrid.asc'); // load the raster file
+        g.load('gis/biggrid.tif'); // load the raster file
 
       */
 

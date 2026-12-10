@@ -19,6 +19,7 @@
 
 
 #include <QApplication>
+#include <QIcon>
 #include "mainwindow.h"
 
 #include <locale.h>
@@ -33,6 +34,8 @@ int main(int argc, char *argv[])
 //    #endif
 
     QApplication a(argc, argv);
+    a.setDesktopFileName("iland");
+    a.setWindowIcon(QIcon(":/iLand512.png"));
     setlocale(LC_ALL,"C");
     MainWindow w;
     w.show();
