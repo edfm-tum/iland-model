@@ -33,8 +33,8 @@ int main(int argc, char *argv[])
 //                "Type: %{type}\nProduct Name: %{appname}\nFile: %{file}\nLine: %{line}\nMethod: %{function}\nThreadID: %{threadid}\nThreadPtr: %{qthreadptr}\nMessage: %{message}");
 //    #endif
 
+    QGuiApplication::setDesktopFileName("iland");
     QApplication a(argc, argv);
-    a.setDesktopFileName("iland");
     a.setWindowIcon(QIcon(":/iLand512.png"));
     setlocale(LC_ALL,"C");
     MainWindow w;
