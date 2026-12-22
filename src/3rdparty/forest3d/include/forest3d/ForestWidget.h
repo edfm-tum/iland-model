@@ -153,6 +153,7 @@ signals:
     void animationFinished();
     void cameraModeChanged(forest3d::ForestWidget::CameraMode mode);
     void stepInStateChanged(bool steppedIn);
+    void terrainClicked(float wx, float wy, float wz, float distanceM);
 
 protected:
     void initializeGL() override;
@@ -231,6 +232,8 @@ private:
     std::vector<CameraKeyframe> m_animKeyframes;
 
     QPoint                     m_lastMousePos;
+    QPoint                     m_pressPos;
+    bool                       m_leftClickCandidate = false;
     Qt::MouseButtons           m_mouseButtons = Qt::NoButton;
     QSet<int>                  m_keysDown;
 

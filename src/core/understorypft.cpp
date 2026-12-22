@@ -196,7 +196,11 @@ void UnderstoryPFT::setup(UnderstorySetting s, int index)
             mExprGrowthResponse.parse();
         }
 
-
+        // optional 3D visualization overrides
+        if (s.hasColumn("visualType"))
+            mVisualType = s.value("visualType").toString().trimmed();
+        if (s.hasColumn("color"))
+            mColor = s.value("color").toString().trimmed();
 
     } catch (const IException &e) {
         throw IException( s.error(QString("'%1' for PFT '%3': Expression error: %2").arg(resp, e.message(), name()))   );

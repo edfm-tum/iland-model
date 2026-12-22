@@ -299,6 +299,7 @@ MainWindow::MainWindow(QWidget *parent)
     // Output visualization widget & linked left/right docks
     mResultVisualizer = new ResultVisualizerWidget(this);
     ui->vizTabLayout->addWidget(mResultVisualizer);
+    mTabOutputIndex = ui->mainTabWidget->indexOf(mResultVisualizer->parentWidget());
 
     mDockOutputLegend = new QDockWidget(QStringLiteral("Output legend"), this);
     mDockOutputLegend->setObjectName(QStringLiteral("dockOutputLegend"));
@@ -311,10 +312,31 @@ MainWindow::MainWindow(QWidget *parent)
     mDockOutputOptions->setWidget(mResultVisualizer->optionsPanel());
 
 #ifdef ILAND_FOREST3D
-    // 3D View tab & linked left/right docks
+    // 3D View tab & linked left/right docks (Landscape | 3D View | Output visualization)
     mForest3DTab = new Forest3DTabWidget(this);
-    mTab3DIndex = ui->mainTabWidget->addTab(mForest3DTab, QStringLiteral("3D View"));
+    mTab3DIndex = ui->mainTabWidget->insertTab(1, mForest3DTab, QStringLiteral("3D View"));
+    mTabOutputIndex = ui->mainTabWidget->indexOf(mResultVisualizer->parentWidget());
     mForest3DTab->set2DViewportProvider([this]() { return vp.viewRect(); });
+    mForest3DTab->set2DNavigator([this](QPointF centerIland, double visibleSpanM) {
+        ui->mainTabWidget->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        const QRect pwRect = ui->PaintWidget->rect();
+        if (pwRect.width() > 0 && pwRect.height() > 0) {
+            vp.setScreenRect(pwRect);
+        }
+        const int minDim = std::max(100, std::min(pwRect.width(), pwRect.height()));
+        const Model *model = GlobalSettings::instance()->model();
+        const QRectF world = (model && model->isSetup()) ? model->extent() : QRectF();
+        const double maxWorldSpan = (world.width() > 0.0 && world.height() > 0.0)
+                                        ? std::max(world.width(), world.height())
+                                        : 10000.0;
+        if (visibleSpanM >= maxWorldSpan * 1.05) {
+            setViewport(centerIland, 0.0); // zoomToAll
+        } else {
+            const double pxPerM = static_cast<double>(minDim) / std::clamp(visibleSpanM, 30.0, maxWorldSpan * 1.1);
+            setViewport(centerIland, pxPerM);
+        }
+    });
     mForest3DTab->setTabActivator([this]() {
         if (mTab3DIndex >= 0)
             ui->mainTabWidget->setCurrentIndex(mTab3DIndex);
@@ -568,7 +590,7 @@ MainWindow::MainWindow(QWidget *parent)
 void MainWindow::syncDocksForMainTab(int tabIndex)
 {
     int targetMode = 0;
-    if (tabIndex == 1)
+    if (tabIndex == mTabOutputIndex)
         targetMode = 1;
 #ifdef ILAND_FOREST3D
     else if (mTab3DIndex >= 0 && tabIndex == mTab3DIndex)
@@ -2831,6 +2853,7 @@ void MainWindow::setViewport(QPointF center_point, double scale_px_per_m)
     //    double target_scale = scale_px_per_m / current_px;
 
     //    vp.zoomTo(screen, target_scale);
+    mDoRepaint = true;
     ui->PaintWidget->update();
     QCoreApplication::processEvents();
 }
@@ -2881,7 +2904,7 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 
 void MainWindow::on_actionImageToClipboard_triggered()
 {
-    if (ui->mainTabWidget->currentIndex() == 1 && mResultVisualizer) {
+    if (ui->mainTabWidget->currentIndex() == mTabOutputIndex && mResultVisualizer) {
         QImage vizImg = mResultVisualizer->grabCurrentImage();
         if (!vizImg.isNull()) {
             QString pth = GlobalSettings::instance()->path("screenshot.png", "temp");

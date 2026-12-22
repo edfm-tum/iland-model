@@ -23,7 +23,7 @@ namespace forest3d {
 
 namespace {
 
-constexpr uint32_t kMaxScatterInstances = 380000u;
+constexpr uint32_t kMaxScatterInstances = 520000u;
 constexpr uint32_t kMinVisibleGeomCap   = 524288u;
 constexpr uint32_t kMinVisibleImpCap    = 524288u;
 constexpr int      kDefaultCsmSize      = 2048;
@@ -51,7 +51,7 @@ struct FrameParams {
     float sunElOffsetDeg = 0.0f;
     float frameSeed = 0.0f;
     float csmRangeScale = 1.0f;
-    float minTerrainPatchSize = 64.0f;
+    float minTerrainPatchSize = 32.0f;
     bool  outputLinearHdr = false;
     int   viewportW = 0;
     int   viewportH = 0;
@@ -476,6 +476,9 @@ struct ForestRenderer::Impl {
     GLuint texSaplingGrid = 0;
     int    understoryW = 0, understoryH = 0;
     float  understoryCellSize = 2.0f;
+    float  maxUnderstoryRenderDist = kUnderstoryDist;
+    std::vector<GpuPft>             baseGpuPfts;
+    std::vector<UnderstoryPftEntry> runtimePftTable;
     int    saplingW = 0, saplingH = 0;
     float  saplingCellSize = 2.0f;
     uint64_t vramGrids = 0;
@@ -734,7 +737,62 @@ struct ForestRenderer::Impl {
         delBuf(ssboSpecies); delBuf(ssboPfts);
         delBuf(ssboLodCount); delBuf(ssboLodOffset); delBuf(ssboLodCursor);
         delBuf(ssboIndirectCmds); delBuf(ssboImpostorCmd); delBuf(ssboScatterCounter);
+        baseGpuPfts.clear();
+        maxUnderstoryRenderDist = kUnderstoryDist;
         protoCount = submeshCount = opaqueSubmeshCount = alphaSubmeshCount = pftCount = 0;
+    }
+
+    void rebuildRuntimePftSsbo() {
+        if (baseGpuPfts.empty() || ssboPfts == 0) {
+            maxUnderstoryRenderDist = kUnderstoryDist;
+            return;
+        }
+        std::vector<GpuPft> out;
+        if (runtimePftTable.empty()) {
+            out = baseGpuPfts;
+        } else {
+            const size_t count = std::min<size_t>(runtimePftTable.size(), 63u);
+            out.reserve(count);
+            for (size_t i = 0; i < count; ++i) {
+                const UnderstoryPftEntry& entry = runtimePftTable[i];
+                const size_t baseIdx =
+                    (entry.basePakPftId >= 1u && entry.basePakPftId <= baseGpuPfts.size())
+                        ? static_cast<size_t>(entry.basePakPftId - 1u)
+                        : 0u;
+                GpuPft g = baseGpuPfts[baseIdx];
+                const uint8_t baseN = static_cast<uint8_t>(std::clamp<uint32_t>(g.numSizeStates, 1u, 8u));
+                const float* ladder = understorySizeStateHeights(entry.basePakPftId);
+                for (uint8_t s = 0u; s < 8u; ++s) {
+                    const uint8_t pakSlot = understorySizeStateToPakSlot(s, baseN);
+                    g.protoIds[s] = baseGpuPfts[baseIdx].protoIds[pakSlot];
+                    g.heights[s] = ladder[s];
+                }
+                g.numSizeStates = 8u;
+                g.pftId = static_cast<uint32_t>(i + 1u);
+                if (entry.maxRenderDistOverride > 0.0f) {
+                    g.maxRenderDist = entry.maxRenderDistOverride;
+                }
+                if (entry.hasColorOverride) {
+                    g.groundTint[0] = srgbToLinear(entry.colorRgba[0] / 255.0f);
+                    g.groundTint[1] = srgbToLinear(entry.colorRgba[1] / 255.0f);
+                    g.groundTint[2] = srgbToLinear(entry.colorRgba[2] / 255.0f);
+                    g.groundTint[3] = std::max(entry.colorRgba[3] / 255.0f, 0.85f);
+                } else {
+                    g.groundTint[3] = 0.0f;
+                }
+                out.push_back(g);
+            }
+        }
+        float maxD = kUnderstoryDist;
+        for (const auto& g : out) {
+            maxD = std::max(maxD, g.maxRenderDist);
+        }
+        maxUnderstoryRenderDist = std::min(maxD, kScatterBoxRadius);
+        gl.bindBuffer(GL_SHADER_STORAGE_BUFFER, ssboPfts);
+        gl.bufferData(GL_SHADER_STORAGE_BUFFER,
+                      static_cast<GLsizeiptr>(std::max<size_t>(out.size() * sizeof(GpuPft), 16)),
+                      out.data(), GL_DYNAMIC_DRAW);
+        pftCount = static_cast<uint32_t>(out.size());
     }
 
     void tryLoadTerrainTextures() {
@@ -1274,6 +1332,162 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
     uploadTexArrayBucket(gl, m_impl->texImp512Alb,  imp512AlbList,  true);
     uploadTexArrayBucket(gl, m_impl->texImp512Nrm,  imp512NrmList,  false);
 
+    // 1b. De-clump baked herbaceous understory cards (grass, sedge, forb, dwarf_shrub) so
+    //     each tuft spreads loosely across the 2x2 m cell instead of forming a dense pot-plug.
+    {
+        auto hashU = [](uint32_t x) noexcept -> uint32_t {
+            x ^= x >> 16u;
+            x *= 0x7FEB352Du;
+            x ^= x >> 15u;
+            x *= 0x846CA68Bu;
+            x ^= x >> 16u;
+            return x;
+        };
+        auto hash01 = [&](uint32_t x) noexcept -> float {
+            return static_cast<float>(hashU(x) & 0xFFFFFFu) / 16777216.0f;
+        };
+
+        for (size_t p = 0; p < pak.prototypes.size(); ++p) {
+            auto& proto = pak.prototypes[p];
+            if (static_cast<AssetCategory>(proto.category) != AssetCategory::Understory) continue;
+            if (proto.pft_id != 1u && proto.pft_id != 2u && proto.pft_id != 3u && proto.pft_id != 5u) continue;
+
+            const glm::vec3 oldMin(proto.aabb_min[0], proto.aabb_min[1], proto.aabb_min[2]);
+            const glm::vec3 oldMax(proto.aabb_max[0], proto.aabb_max[1], proto.aabb_max[2]);
+            const glm::vec3 oldExt = oldMax - oldMin;
+            const float jitCenterAmp = 0.14f * std::max(proto.crown_radius, 0.20f);
+            const float jitOuterAmp  = 0.18f * std::max(proto.crown_radius, 0.20f);
+
+            std::vector<uint32_t> protoSubmeshes;
+            std::vector<std::vector<glm::vec3>> decodedVerts;
+            glm::vec3 newMin(std::numeric_limits<float>::max());
+            glm::vec3 newMax(-std::numeric_limits<float>::max());
+            bool anyVert = false;
+
+            for (size_t smIdx = 0; smIdx < pak.submeshes.size(); ++smIdx) {
+                const auto& sm = pak.submeshes[smIdx];
+                if (sm.prototypeId != p) continue;
+                const uint32_t vc = sm.desc.vertex_count;
+                if (vc == 0u || sm.baseVertex + vc > pak.vertices.size()) continue;
+
+                std::vector<glm::vec3> pos(vc);
+                for (uint32_t i = 0; i < vc; ++i) {
+                    const auto& v = pak.vertices[sm.baseVertex + i];
+                    pos[i] = oldMin + oldExt * glm::vec3(v.px / 65535.0f, v.py / 65535.0f, v.pz / 65535.0f);
+                }
+
+                // Union-find over triangle indices (local to sm.baseVertex) to isolate each card
+                std::vector<uint32_t> parent(vc);
+                for (uint32_t i = 0; i < vc; ++i) parent[i] = i;
+                auto ufFind = [&](uint32_t a) -> uint32_t {
+                    while (parent[a] != a) {
+                        parent[a] = parent[parent[a]];
+                        a = parent[a];
+                    }
+                    return a;
+                };
+                auto ufUnion = [&](uint32_t a, uint32_t b) {
+                    a = ufFind(a);
+                    b = ufFind(b);
+                    if (a != b) parent[b] = a;
+                };
+
+                const uint32_t ic = sm.desc.index_count;
+                if (sm.firstIndex + ic <= pak.indices.size()) {
+                    for (uint32_t t = 0; t + 2u < ic; t += 3u) {
+                        const uint32_t i0 = pak.indices[sm.firstIndex + t + 0u];
+                        const uint32_t i1 = pak.indices[sm.firstIndex + t + 1u];
+                        const uint32_t i2 = pak.indices[sm.firstIndex + t + 2u];
+                        if (i0 < vc && i1 < vc && i2 < vc) {
+                            ufUnion(i0, i1);
+                            ufUnion(i1, i2);
+                        }
+                    }
+                }
+
+                std::vector<float> sumX(vc, 0.0f), sumZ(vc, 0.0f);
+                std::vector<uint32_t> cnt(vc, 0u);
+                for (uint32_t i = 0; i < vc; ++i) {
+                    const uint32_t r = ufFind(i);
+                    sumX[r] += pos[i].x;
+                    sumZ[r] += pos[i].z;
+                    ++cnt[r];
+                }
+                std::vector<uint32_t> cardOrd(vc, 0u);
+                uint32_t nextOrd = 0u;
+                for (uint32_t i = 0; i < vc; ++i) {
+                    const uint32_t r = ufFind(i);
+                    if (r == i) cardOrd[r] = nextOrd++;
+                }
+
+                for (uint32_t i = 0; i < vc; ++i) {
+                    const uint32_t r = ufFind(i);
+                    const float invC = 1.0f / static_cast<float>(std::max(cnt[r], 1u));
+                    const float cx = sumX[r] * invC;
+                    const float cz = sumZ[r] * invC;
+                    const uint32_t seed = hashU(static_cast<uint32_t>(p) * 73856093u ^
+                                                static_cast<uint32_t>(smIdx) * 19349663u ^
+                                                r * 83492791u);
+                    const float h0 = hash01(seed);
+                    const float h1 = hash01(seed + 1u);
+                    const float h2 = hash01(seed + 2u);
+                    const float h3 = hash01(seed + 3u);
+                    const bool isInner = ((cardOrd[r] & 1u) == 0u);
+                    const float pull = isInner ? (0.88f + 0.18f * h0) : (0.42f + 0.28f * h0);
+                    const float jAmp = isInner ? jitCenterAmp : jitOuterAmp;
+                    const float jx = (h2 * 2.0f - 1.0f) * jAmp;
+                    const float jz = (h3 * 2.0f - 1.0f) * jAmp;
+                    const float hScale = 0.72f + 0.44f * h1;
+
+                    const float nx = pos[i].x - cx * pull + jx;
+                    const float nz = pos[i].z - cz * pull + jz;
+                    const float ny = std::max(0.0f, pos[i].y * hScale);
+                    pos[i] = glm::vec3(nx, ny, nz);
+                    newMin = glm::min(newMin, pos[i]);
+                    newMax = glm::max(newMax, pos[i]);
+                    anyVert = true;
+                }
+
+                protoSubmeshes.push_back(static_cast<uint32_t>(smIdx));
+                decodedVerts.push_back(std::move(pos));
+            }
+
+            if (!anyVert) continue;
+            newMin.y = std::min(newMin.y, 0.0f);
+            glm::vec3 newExt = newMax - newMin;
+            for (int ax = 0; ax < 3; ++ax) {
+                if (newExt[ax] < 1e-4f) {
+                    newMax[ax] = newMin[ax] + 1e-4f;
+                    newExt[ax] = 1e-4f;
+                }
+            }
+
+            for (size_t k = 0; k < protoSubmeshes.size(); ++k) {
+                const auto& sm = pak.submeshes[protoSubmeshes[k]];
+                const auto& pos = decodedVerts[k];
+                for (uint32_t i = 0; i < pos.size(); ++i) {
+                    auto& v = pak.vertices[sm.baseVertex + i];
+                    const glm::vec3 q = glm::clamp((pos[i] - newMin) / newExt, glm::vec3(0.0f), glm::vec3(1.0f));
+                    v.px = static_cast<uint16_t>(std::lround(q.x * 65535.0f));
+                    v.py = static_cast<uint16_t>(std::lround(q.y * 65535.0f));
+                    v.pz = static_cast<uint16_t>(std::lround(q.z * 65535.0f));
+                }
+            }
+
+            proto.aabb_min[0] = newMin.x; proto.aabb_min[1] = newMin.y; proto.aabb_min[2] = newMin.z;
+            proto.aabb_max[0] = newMax.x; proto.aabb_max[1] = newMax.y; proto.aabb_max[2] = newMax.z;
+            const glm::vec3 sphC(proto.impostor.sphere_center[0], proto.impostor.sphere_center[1], proto.impostor.sphere_center[2]);
+            float maxR = proto.impostor.sphere_radius;
+            for (int c = 0; c < 8; ++c) {
+                const glm::vec3 corner((c & 1) ? newMax.x : newMin.x,
+                                       (c & 2) ? newMax.y : newMin.y,
+                                       (c & 4) ? newMax.z : newMin.z);
+                maxR = std::max(maxR, glm::length(corner - sphC));
+            }
+            proto.impostor.sphere_radius = maxR;
+        }
+    }
+
     // 2. Upload single merged VBO + EBO (PakVertex 16B + uint32 indices)
     gl.genVertexArrays(1, &m_impl->vaoTrees);
     gl.bindVertexArray(m_impl->vaoTrees);
@@ -1316,18 +1530,53 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         else opaqueOrder.push_back(i);
     }
 
-    m_impl->opaqueSubmeshCount = static_cast<uint32_t>(opaqueOrder.size());
-    m_impl->alphaSubmeshCount  = static_cast<uint32_t>(alphaOrder.size());
+    // Collect FagusSylvatica saplings (ascending by height) to synthesize real-foliage
+    // CAT_UNDERSTORY shrub alias prototypes sharing existing VBO/EBO geometry.
+    std::vector<uint32_t> fasySaplings;
+    for (uint32_t p = 0; p < static_cast<uint32_t>(pak.prototypes.size()); ++p) {
+        const auto& pd = pak.prototypes[p];
+        if (static_cast<AssetCategory>(pd.category) == AssetCategory::Sapling &&
+            std::strncmp(pd.species_code, "fasy", 4) == 0) {
+            fasySaplings.push_back(p);
+        }
+    }
+    std::sort(fasySaplings.begin(), fasySaplings.end(), [&](uint32_t a, uint32_t b) {
+        return pak.prototypes[a].nominal_height < pak.prototypes[b].nominal_height;
+    });
+
+    const bool hasShrubAliases = !fasySaplings.empty();
+    const uint32_t shrubAliasBase = static_cast<uint32_t>(pak.prototypes.size());
+    uint32_t shrubSrcIds[3] = {0u, 0u, 0u};
+    std::vector<std::pair<uint32_t, uint32_t>> opaqueAlias, alphaAlias;
+    if (hasShrubAliases) {
+        const size_t n = fasySaplings.size();
+        shrubSrcIds[0] = fasySaplings[0];
+        shrubSrcIds[1] = fasySaplings[n / 2u];
+        shrubSrcIds[2] = fasySaplings[n - 1u];
+        for (uint32_t k = 0; k < 3u; ++k) {
+            for (uint32_t i : opaqueOrder) {
+                if (pak.submeshes[i].prototypeId == shrubSrcIds[k]) {
+                    opaqueAlias.emplace_back(i, shrubAliasBase + k);
+                }
+            }
+            for (uint32_t i : alphaOrder) {
+                if (pak.submeshes[i].prototypeId == shrubSrcIds[k]) {
+                    alphaAlias.emplace_back(i, shrubAliasBase + k);
+                }
+            }
+        }
+    }
+
+    m_impl->opaqueSubmeshCount = static_cast<uint32_t>(opaqueOrder.size() + opaqueAlias.size());
+    m_impl->alphaSubmeshCount  = static_cast<uint32_t>(alphaOrder.size() + alphaAlias.size());
     m_impl->submeshCount       = m_impl->opaqueSubmeshCount + m_impl->alphaSubmeshCount;
-    m_impl->protoCount         = static_cast<uint32_t>(pak.prototypes.size());
-    m_impl->pftCount           = static_cast<uint32_t>(pak.pfts.size());
 
     std::vector<GpuSubmesh> gpuSubmeshes;
     std::vector<DrawElementsIndirectCommand> initCmds;
     gpuSubmeshes.reserve(m_impl->submeshCount);
     initCmds.reserve(m_impl->submeshCount);
 
-    auto appendSm = [&](uint32_t origIdx) {
+    auto appendSm = [&](uint32_t origIdx, uint32_t protoOverride) {
         const auto& sm = pak.submeshes[origIdx];
         GpuSubmesh gs{};
         gs.uvBounds[0] = sm.desc.uv_min[0];
@@ -1335,7 +1584,7 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         gs.uvBounds[2] = sm.desc.uv_max[0];
         gs.uvBounds[3] = sm.desc.uv_max[1];
         gs.info[0] = sm.desc.material_id;
-        gs.info[1] = sm.prototypeId;
+        gs.info[1] = protoOverride;
         gs.info[2] = sm.lod;
         gs.info[3] = sm.desc.role;
         gpuSubmeshes.push_back(gs);
@@ -1348,8 +1597,10 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         cmd.baseInstance = 0;
         initCmds.push_back(cmd);
     };
-    for (uint32_t i : opaqueOrder) appendSm(i);
-    for (uint32_t i : alphaOrder) appendSm(i);
+    for (uint32_t i : opaqueOrder) appendSm(i, pak.submeshes[i].prototypeId);
+    for (const auto& [origIdx, aliasProto] : opaqueAlias) appendSm(origIdx, aliasProto);
+    for (uint32_t i : alphaOrder) appendSm(i, pak.submeshes[i].prototypeId);
+    for (const auto& [origIdx, aliasProto] : alphaAlias) appendSm(origIdx, aliasProto);
 
     std::vector<GpuPrototype> gpuProtos(pak.prototypes.size());
     for (size_t i = 0; i < pak.prototypes.size(); ++i) {
@@ -1360,6 +1611,19 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         std::memcpy(g.aabbMax, p.aabb_max, sizeof(g.aabbMax));
         g.crownRadius = p.crown_radius;
         std::memcpy(g.lodDistances, p.lod_distances, sizeof(g.lodDistances));
+        if (static_cast<AssetCategory>(p.category) == AssetCategory::Understory &&
+            (p.pft_id == 4u || p.pft_id == 5u)) {
+            g.lodDistances[0] = 48.0f;
+            g.lodDistances[1] = 110.0f;
+            g.lodDistances[2] = 200.0f;
+            g.lodDistances[3] = 260.0f;
+        } else if (static_cast<AssetCategory>(p.category) == AssetCategory::Understory &&
+                   p.pft_id >= 1u && p.pft_id <= 3u) {
+            g.lodDistances[0] = 42.0f;
+            g.lodDistances[1] = 92.0f;
+            g.lodDistances[2] = 150.0f;
+            g.lodDistances[3] = 185.0f;
+        }
         std::memcpy(g.impSphereCenter, p.impostor.sphere_center, sizeof(g.impSphereCenter));
         g.impSphereRadius = p.impostor.sphere_radius;
         const uint32_t albId = p.impostor.albedo_alpha_tex_id;
@@ -1385,6 +1649,24 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         g.meta[2] = albMeta;
         g.meta[3] = nrmMeta;
     }
+
+    if (hasShrubAliases) {
+        for (uint32_t k = 0; k < 3u; ++k) {
+            GpuPrototype g = gpuProtos[shrubSrcIds[k]];
+            const uint32_t srcAlbId = pak.prototypes[shrubSrcIds[k]].impostor.albedo_alpha_tex_id;
+            const bool srcHasImp = (srcAlbId < texMap.size());
+            uint32_t vFlags = PROTO_SHALLOW_CULL | PROTO_BROADLEAF | PROTO_DECIDUOUS;
+            if (srcHasImp) vFlags |= PROTO_HAS_IMPOSTOR;
+            g.meta[1] = static_cast<uint32_t>(AssetCategory::Understory) | (vFlags << 16u);
+            g.lodDistances[0] = 28.0f;
+            g.lodDistances[1] = 95.0f;
+            g.lodDistances[2] = 200.0f;
+            g.lodDistances[3] = 340.0f;
+            gpuProtos.push_back(g);
+        }
+    }
+    m_impl->protoCount = static_cast<uint32_t>(gpuProtos.size());
+    m_impl->pftCount   = static_cast<uint32_t>(pak.pfts.size());
 
     std::vector<GpuMaterial> gpuMats(pak.materials.size());
     for (size_t i = 0; i < pak.materials.size(); ++i) {
@@ -1424,11 +1706,33 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
         g.maxRenderDist = pf.max_render_dist;
         g.numSizeStates = pf.num_size_states;
         g.pftId = pf.pft_id;
-        g.groundTint[0] = srgbToLinear(pf.ground_tint_rgba[0] / 255.0f);
-        g.groundTint[1] = srgbToLinear(pf.ground_tint_rgba[1] / 255.0f);
-        g.groundTint[2] = srgbToLinear(pf.ground_tint_rgba[2] / 255.0f);
-        g.groundTint[3] = pf.ground_tint_rgba[3] / 255.0f;
+        if (hasShrubAliases && pf.pft_id == 6u) {
+            g.protoIds[0] = shrubAliasBase + 0u;
+            g.protoIds[1] = shrubAliasBase + 1u;
+            g.protoIds[2] = shrubAliasBase + 2u;
+            g.numSizeStates = 3u;
+            g.maxRenderDist = 320.0f;
+        } else if (pf.pft_id == 4u || pf.pft_id == 5u) {
+            g.maxRenderDist = 260.0f;
+        } else if (pf.pft_id >= 1u && pf.pft_id <= 3u) {
+            g.maxRenderDist = 185.0f;
+        }
+        switch (pf.pft_id) {
+        case 1u: g.groundTint[0] = 0.072f; g.groundTint[1] = 0.132f; g.groundTint[2] = 0.026f; break;
+        case 2u: g.groundTint[0] = 0.056f; g.groundTint[1] = 0.112f; g.groundTint[2] = 0.024f; break;
+        case 3u: g.groundTint[0] = 0.068f; g.groundTint[1] = 0.136f; g.groundTint[2] = 0.028f; break;
+        case 4u: g.groundTint[0] = 0.044f; g.groundTint[1] = 0.106f; g.groundTint[2] = 0.020f; break;
+        case 5u: g.groundTint[0] = 0.048f; g.groundTint[1] = 0.108f; g.groundTint[2] = 0.022f; break;
+        case 6u: g.groundTint[0] = 0.052f; g.groundTint[1] = 0.118f; g.groundTint[2] = 0.022f; break;
+        default:
+            g.groundTint[0] = srgbToLinear(pf.ground_tint_rgba[0] / 255.0f) * 0.65f;
+            g.groundTint[1] = srgbToLinear(pf.ground_tint_rgba[1] / 255.0f) * 0.72f;
+            g.groundTint[2] = srgbToLinear(pf.ground_tint_rgba[2] / 255.0f) * 0.65f;
+            break;
+        }
+        g.groundTint[3] = 0.0f;
     }
+    m_impl->baseGpuPfts = gpuPfts;
 
     auto makeSsbo = [&](GLuint& id, size_t bytes, const void* data, GLenum usage) {
         gl.genBuffers(1, &id);
@@ -1439,7 +1743,8 @@ bool ForestRenderer::loadAssetPack(PakAssetData& pak, bool releaseCpuPayloads, s
     makeSsbo(m_impl->ssboSubmeshes,    gpuSubmeshes.size() * sizeof(GpuSubmesh),    gpuSubmeshes.data(), GL_STATIC_DRAW);
     makeSsbo(m_impl->ssboMats,         gpuMats.size() * sizeof(GpuMaterial),        gpuMats.data(),      GL_STATIC_DRAW);
     makeSsbo(m_impl->ssboSpecies,      gpuSpecies.size() * sizeof(GpuSpecies),      gpuSpecies.data(),   GL_STATIC_DRAW);
-    makeSsbo(m_impl->ssboPfts,         gpuPfts.size() * sizeof(GpuPft),             gpuPfts.data(),      GL_STATIC_DRAW);
+    makeSsbo(m_impl->ssboPfts,         gpuPfts.size() * sizeof(GpuPft),             gpuPfts.data(),      GL_DYNAMIC_DRAW);
+    m_impl->rebuildRuntimePftSsbo();
 
     const size_t bucketBytes = static_cast<size_t>(m_impl->protoCount) * 4u * sizeof(uint32_t);
     makeSsbo(m_impl->ssboLodCount,     bucketBytes, nullptr, GL_DYNAMIC_COPY);
@@ -1600,6 +1905,8 @@ void ForestRenderer::setUnderstoryGrid(const UnderstoryGridData& grid) {
         m_impl->understoryH = grid.height;
         m_impl->understoryCellSize = grid.cellSize;
     }
+    m_impl->runtimePftTable = grid.pftTable;
+    m_impl->rebuildRuntimePftSsbo();
     m_impl->vramGrids = (static_cast<uint64_t>(m_impl->understoryW) * m_impl->understoryH +
                          static_cast<uint64_t>(m_impl->saplingW) * m_impl->saplingH) * 8u;
     m_impl->stats.vramGridBytes = m_impl->vramGrids;
@@ -1823,11 +2130,11 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
                 gl.uniform1f(gl.getUniformLocation(progScatterGrid, "uMaxDist"), std::min(maxD, kScatterBoxRadius));
                 gl.dispatchCompute((ex + 7) / 8, (ez + 7) / 8, 1);
             };
-            if (runUnderstory) {
-                dispatchGrid(0, understoryW, understoryH, understoryCellSize, kUnderstoryDist);
-            }
             if (runSaplings) {
                 dispatchGrid(1, saplingW, saplingH, saplingCellSize, kSaplingDist);
+            }
+            if (runUnderstory) {
+                dispatchGrid(0, understoryW, understoryH, understoryCellSize, maxUnderstoryRenderDist);
             }
             gl.memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         }

@@ -35,6 +35,9 @@ public:
     const QString &name() const { return mName; }
     int index() const {return mIndex; }
     UStateId firstState() const { return mFirstState; }
+    int numberOfStates() const { return mNStates; }
+    const QString &visualType() const { return mVisualType; }
+    const QString &color() const { return mColor; }
     /// base establishment probability should be relative small (e.g. 0.01 to 0.05).
     /// the prob scales the number resource units that are tested for establishment each year
     double baseEstablishmentProbability() const { return mBaseEstablishmentProb; }
@@ -80,6 +83,8 @@ private:
     /// Function to translate an environmental response to pathway probabilities
     void responseToTransitionProb(const double response, double &rPrevious, double &rNext, double &rMort) const;
     QString mName;
+    QString mVisualType; ///< optional 3D visualization archetype override
+    QString mColor;      ///< optional 3D visualization color override
     UStateId mFirstState { std::numeric_limits<UStateId>::max()}; ///< id of the initial state of the PFT (for establishment)
     int mNStates { 0}; ///< number of states of the pft
     int mIndex {-1}; ///< the index of the PFT in the Understory's PFT container

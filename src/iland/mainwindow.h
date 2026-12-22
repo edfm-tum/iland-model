@@ -139,6 +139,7 @@ private:
     ResultVisualizerWidget *mResultVisualizer;
     QDockWidget *mDockOutputLegend = nullptr;
     QDockWidget *mDockOutputOptions = nullptr;
+    int mTabOutputIndex = 1;
 #ifdef ILAND_FOREST3D
     Forest3DTabWidget *mForest3DTab = nullptr;
     QDockWidget *mDock3DScene = nullptr;

@@ -1432,10 +1432,19 @@ void ForestWidget::mousePressEvent(QMouseEvent* event) {
         stopAnimation();
     }
     m_lastMousePos = event->pos();
+    if (event->button() == Qt::LeftButton) {
+        m_pressPos = event->pos();
+        m_leftClickCandidate = true;
+    } else {
+        m_leftClickCandidate = false;
+    }
     m_mouseButtons = event->buttons();
 }
 
 void ForestWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (m_leftClickCandidate && (event->pos() - m_pressPos).manhattanLength() > 5) {
+        m_leftClickCandidate = false;
+    }
     if (m_mouseButtons == Qt::NoButton) return;
     const QPoint delta = event->pos() - m_lastMousePos;
     m_lastMousePos = event->pos();
@@ -1479,10 +1488,22 @@ void ForestWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void ForestWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_leftClickCandidate) {
+        m_leftClickCandidate = false;
+        float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+        if (raycastTerrainAtPixel(event->position(), hx, hy, hz)) {
+            const float dx = hx - m_camera.pos[0];
+            const float dy = hy - m_camera.pos[1];
+            const float dz = hz - m_camera.pos[2];
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            emit terrainClicked(hx, hy, hz, dist);
+        }
+    }
     m_mouseButtons = event->buttons();
 }
 
 void ForestWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    m_leftClickCandidate = false;
     if (event->button() == Qt::LeftButton) {
         float hx = 0.0f, hy = 0.0f, hz = 0.0f;
         if (raycastTerrainAtPixel(event->position(), hx, hy, hz)) {

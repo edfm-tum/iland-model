@@ -28,6 +28,8 @@
 #include "resourceunitspecies.h"
 #include "snag.h"
 #include "tree.h"
+#include "understory.h"
+#include "understoryplant.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -160,34 +162,48 @@ void Forest3DTabWidget::buildCenterUi() {
     mViewport->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     root->addWidget(mViewport, 1);
 
-    // Slim bottom status bar
+    // Compact two-row bottom status bar
     auto *statusBar = new QFrame(this);
     statusBar->setFrameShape(QFrame::StyledPanel);
-    auto *stLayout = new QHBoxLayout(statusBar);
-    stLayout->setContentsMargins(8, 3, 8, 3);
-    stLayout->setSpacing(10);
+    auto *stVBox = new QVBoxLayout(statusBar);
+    stVBox->setContentsMargins(8, 3, 8, 3);
+    stVBox->setSpacing(2);
 
+    auto *stRow1 = new QHBoxLayout();
+    stRow1->setContentsMargins(0, 0, 0, 0);
+    stRow1->setSpacing(10);
     mStatusInfoLabel = new QLabel(QStringLiteral("3D View ready — load an iLand model to populate."), statusBar);
     mStatusInfoLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     mStatusInfoLabel->setMinimumWidth(0);
     mStatusPerfLabel = new QLabel(QString(), statusBar);
-    mStatusPerfLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    mStatusPerfLabel->setMinimumWidth(0);
+    mStatusPerfLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     mStatusPerfLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    auto *btnRefresh = new QPushButton(QStringLiteral("Refresh"), statusBar);
-    btnRefresh->setToolTip(QStringLiteral("Rebuild 3D forest scene from the current iLand state"));
-    auto *btnSetup = new QPushButton(QStringLiteral("3D Setup..."), statusBar);
-    btnSetup->setToolTip(QStringLiteral("Configure trees.pak asset pack, terrain textures, and species mapping"));
+    stRow1->addWidget(mStatusInfoLabel, 3);
+    stRow1->addWidget(mStatusPerfLabel, 0);
+    stVBox->addLayout(stRow1);
 
-    stLayout->addWidget(mStatusInfoLabel, 3);
-    stLayout->addWidget(mStatusPerfLabel, 2);
-    stLayout->addWidget(btnRefresh);
-    stLayout->addWidget(btnSetup);
+    auto *stRow2 = new QHBoxLayout();
+    stRow2->setContentsMargins(0, 0, 0, 0);
+    stRow2->setSpacing(8);
+    mStatusLocLabel = new QLabel(QString(), statusBar);
+    mStatusLocLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    mStatusLocLabel->setMinimumWidth(0);
+    mShowIn2DBtn = new QPushButton(QStringLiteral("Show in 2D"), statusBar);
+    mShowIn2DBtn->setEnabled(false);
+    mShowIn2DBtn->setToolTip(QStringLiteral(
+        "Switch to 2D landscape view centered on the clicked ground point (or current view target) with matching zoom"));
+    mSetupBtn = new QPushButton(QStringLiteral("3D Setup..."), statusBar);
+    mSetupBtn->setToolTip(QStringLiteral("Configure trees.pak asset pack, terrain textures, and species mapping"));
+    stRow2->addWidget(mStatusLocLabel, 1);
+    stRow2->addWidget(mShowIn2DBtn);
+    stRow2->addWidget(mSetupBtn);
+    stVBox->addLayout(stRow2);
     root->addWidget(statusBar);
 
     connect(btnBannerSetup, &QPushButton::clicked, this, &Forest3DTabWidget::openSettingsDialog);
-    connect(btnSetup, &QPushButton::clicked, this, &Forest3DTabWidget::openSettingsDialog);
-    connect(btnRefresh, &QPushButton::clicked, this, [this]() { syncNow(true); });
+    connect(mSetupBtn, &QPushButton::clicked, this, &Forest3DTabWidget::openSettingsDialog);
+    connect(mShowIn2DBtn, &QPushButton::clicked, this, &Forest3DTabWidget::onShowIn2D);
+    connect(mViewport, &forest3d::ForestWidget::terrainClicked, this, &Forest3DTabWidget::onTerrainClicked);
     connect(mViewport, &forest3d::ForestWidget::frameRendered, this, &Forest3DTabWidget::onFrameRendered);
     connect(mViewport, &forest3d::ForestWidget::assetPackLoaded, this, &Forest3DTabWidget::onAssetPackLoaded);
     connect(mViewport, &forest3d::ForestWidget::rendererError, this, &Forest3DTabWidget::onRendererError);
@@ -343,7 +359,7 @@ void Forest3DTabWidget::buildScenePanel() {
 
     root->addWidget(grpCam);
 
-    // --- Group 2: What to Render (Layers) — Grass omitted for upcoming understory module ---
+    // --- Group 2: What to Render (Layers) ---
     auto *grpLayers = new QGroupBox(QStringLiteral("Layers"), panel);
     auto *layVBox = new QVBoxLayout(grpLayers);
     layVBox->setContentsMargins(6, 6, 6, 6);
@@ -353,14 +369,17 @@ void Forest3DTabWidget::buildScenePanel() {
     mCbSaplings = new QCheckBox(QStringLiteral("Saplings (< 4 m)"), grpLayers);
     mCbDeadStanding = new QCheckBox(QStringLiteral("Standing snags"), grpLayers);
     mCbDeadLying = new QCheckBox(QStringLiteral("Lying deadwood"), grpLayers);
+    mCbUnderstory = new QCheckBox(QStringLiteral("Understory"), grpLayers);
     mCbTrees->setChecked(true);
     mCbSaplings->setChecked(true);
     mCbDeadStanding->setChecked(true);
     mCbDeadLying->setChecked(true);
+    mCbUnderstory->setChecked(true);
     layVBox->addWidget(mCbTrees);
     layVBox->addWidget(mCbSaplings);
     layVBox->addWidget(mCbDeadStanding);
     layVBox->addWidget(mCbDeadLying);
+    layVBox->addWidget(mCbUnderstory);
 
     auto *ovForm = new QFormLayout();
     ovForm->setContentsMargins(0, 4, 0, 0);
@@ -594,6 +613,10 @@ void Forest3DTabWidget::buildScenePanel() {
         mViewport->renderer().settings().enable_dead_lying = on;
         mViewport->update();
     });
+    connect(mCbUnderstory, &QCheckBox::toggled, this, [this](bool on) {
+        mViewport->renderer().settings().enable_understory = on;
+        mViewport->update();
+    });
     connect(mOverlayCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &Forest3DTabWidget::onOverlayChanged);
 
     connect(btnApplyFilt, &QPushButton::clicked, this, &Forest3DTabWidget::onApplyTreeFilter);
@@ -811,6 +834,7 @@ void Forest3DTabWidget::syncUiFromState() {
         const QSignalBlocker b2(mCbSaplings);
         const QSignalBlocker b3(mCbDeadStanding);
         const QSignalBlocker b4(mCbDeadLying);
+        const QSignalBlocker bUs(mCbUnderstory);
         const QSignalBlocker b5(mCbShadows);
         const QSignalBlocker b6(mCbSsao);
         const QSignalBlocker b7(mLodModeCombo);
@@ -820,6 +844,7 @@ void Forest3DTabWidget::syncUiFromState() {
         mCbSaplings->setChecked(rs.enable_saplings);
         mCbDeadStanding->setChecked(rs.enable_dead_standing);
         mCbDeadLying->setChecked(rs.enable_dead_lying);
+        mCbUnderstory->setChecked(rs.enable_understory);
         mCbShadows->setChecked(rs.enable_shadows);
         mCbSsao->setChecked(rs.enable_ssao);
         mLodModeCombo->setCurrentIndex(std::clamp(mViewport->renderer().forceLod() + 1, 0, 4));
@@ -1005,6 +1030,20 @@ uint64_t Forest3DTabWidget::computeModelStateFingerprint(const Model *model) {
         }
     }
 
+    if (Model::settings().understoryEnabled && model->understory() && model->understory()->isValid()) {
+        Understory *us = model->understory();
+        for (const ResourceUnit *ru : ruList) {
+            if (!ru || ru->index() < 0) continue;
+            const UnderstoryRU *usRu = us->understoryRU(ru->index());
+            if (!usRu) continue;
+            const UnderstoryStatsCell &ust = usRu->stats().stats;
+            h = hashMix64(h, doubleToBits(ust.cellsOccupied));
+            h = hashMix64(h, doubleToBits(ust.biomass));
+            h = hashMix64(h, doubleToBits(ust.LAI));
+            h = hashMix64(h, doubleToBits(ust.height));
+        }
+    }
+
     h = hashMix64(h, totalTrees);
     h = hashMix64(h, totalDeadTrees);
     h = hashMix64(h, totalCohorts);
@@ -1079,6 +1118,7 @@ void Forest3DTabWidget::prepareForModelCreation(const QString &projectXmlPath) {
     mSceneDirty = true;
     mLastSimulatedYear = 0;
     mLastBuildStats = Forest3DBuildStats{};
+    mHasClickedTerrain = false;
     syncUiFromState();
 }
 
@@ -1142,9 +1182,11 @@ void Forest3DTabWidget::onModelDestroyed() {
     mHasCameraForModel = false;
     mSceneDirty = true;
     mLastBuildStats = Forest3DBuildStats{};
+    mHasClickedTerrain = false;
     mSpeciesLegendList->clear();
     mStatusInfoLabel->setText(QStringLiteral("No active model."));
     mStatusPerfLabel->clear();
+    updateLocationLabel();
 }
 
 void Forest3DTabWidget::onTabActivated() {
@@ -1341,37 +1383,136 @@ void Forest3DTabWidget::updateBookmarksCombo() {
     if (idx >= 0) mBookmarkCombo->setCurrentIndex(idx);
 }
 
+void Forest3DTabWidget::onTerrainClicked(float wx, float wy, float wz, float distanceM) {
+    if (!mBridge.lastMapping().isValid()) return;
+    mBridge.lastMapping().forest3dToIland(wx, wy, wz, mClickedIlandX, mClickedIlandY, mClickedIlandZ);
+    mClickedDistanceM = distanceM;
+    mHasClickedTerrain = true;
+    updateLocationLabel();
+}
+
+void Forest3DTabWidget::updateLocationLabel() {
+    Model *model = GlobalSettings::instance()->model();
+    const bool hasModel = (model && model->isSetup());
+    if (mSetupBtn) mSetupBtn->setVisible(!hasModel);
+    if (mShowIn2DBtn) {
+        mShowIn2DBtn->setEnabled(hasModel && mBridge.lastMapping().isValid() && static_cast<bool>(m2DNavigator));
+    }
+    if (!mStatusLocLabel) return;
+    if (!hasModel || !mBridge.lastMapping().isValid()) {
+        mStatusLocLabel->clear();
+        return;
+    }
+
+    const auto cam = mViewport->cameraState();
+    double cx = 0.0, cy = 0.0, cz = 0.0;
+    mBridge.lastMapping().forest3dToIland(cam.pos[0], cam.pos[1], cam.pos[2], cx, cy, cz);
+    const float gH = mBridge.cachedTerrain().isValid()
+                         ? mBridge.cachedTerrain().sampleHeight(cam.pos[0], cam.pos[2])
+                         : 0.0f;
+    const float agl = std::max(0.0f, cam.pos[1] - gH);
+
+    // Compass heading in iLand (+X East, +Y North = -Z in forest3d)
+    const double east = static_cast<double>(cam.target[0] - cam.pos[0]);
+    const double north = -static_cast<double>(cam.target[2] - cam.pos[2]);
+    const double azDeg = std::fmod(std::atan2(east, north) * (180.0 / 3.14159265358979323846) + 360.0, 360.0);
+    static const char *kCompass[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    const int dirIdx = static_cast<int>(std::floor((azDeg + 22.5) / 45.0)) % 8;
+
+    QString loc = QStringLiteral("Cam (%1, %2, %3 m, AGL %4 m) %5 %6\u00B0")
+                      .arg(cx, 0, 'f', 0)
+                      .arg(cy, 0, 'f', 0)
+                      .arg(cz, 0, 'f', 0)
+                      .arg(agl, 0, 'f', 0)
+                      .arg(QLatin1String(kCompass[dirIdx]))
+                      .arg(azDeg, 0, 'f', 0);
+    if (mHasClickedTerrain) {
+        loc += QStringLiteral("  |  Click (%1, %2, %3 m, dist %4 m)")
+                   .arg(mClickedIlandX, 0, 'f', 0)
+                   .arg(mClickedIlandY, 0, 'f', 0)
+                   .arg(mClickedIlandZ, 0, 'f', 0)
+                   .arg(mClickedDistanceM, 0, 'f', 0);
+    } else {
+        loc += QStringLiteral("  |  Click ground to pick location");
+    }
+    mStatusLocLabel->setText(loc);
+}
+
+void Forest3DTabWidget::onShowIn2D() {
+    if (!m2DNavigator || !mBridge.lastMapping().isValid()) return;
+    const auto cam = mViewport->cameraState();
+
+    double tx = 0.0, ty = 0.0, tz = 0.0;
+    double distM = 100.0;
+    if (mHasClickedTerrain) {
+        tx = mClickedIlandX;
+        ty = mClickedIlandY;
+        tz = mClickedIlandZ;
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        mBridge.lastMapping().ilandToForest3d(tx, ty, tz, wx, wy, wz);
+        const double dx = static_cast<double>(wx - cam.pos[0]);
+        const double dy = static_cast<double>(wy - cam.pos[1]);
+        const double dz = static_cast<double>(wz - cam.pos[2]);
+        distM = std::sqrt(dx * dx + dy * dy + dz * dz);
+    } else {
+        float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+        if (mViewport->raycastTerrainAtPixel(
+                QPointF(mViewport->width() * 0.5, mViewport->height() * 0.5), hx, hy, hz)) {
+            mBridge.lastMapping().forest3dToIland(hx, hy, hz, tx, ty, tz);
+            const double dx = static_cast<double>(hx - cam.pos[0]);
+            const double dy = static_cast<double>(hy - cam.pos[1]);
+            const double dz = static_cast<double>(hz - cam.pos[2]);
+            distM = std::sqrt(dx * dx + dy * dy + dz * dz);
+        } else {
+            mBridge.lastMapping().forest3dToIland(cam.target[0], cam.target[1], cam.target[2], tx, ty, tz);
+            const double dx = static_cast<double>(cam.target[0] - cam.pos[0]);
+            const double dy = static_cast<double>(cam.target[1] - cam.pos[1]);
+            const double dz = static_cast<double>(cam.target[2] - cam.pos[2]);
+            distM = std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+    }
+
+    const float gH = mBridge.cachedTerrain().isValid()
+                         ? mBridge.cachedTerrain().sampleHeight(cam.pos[0], cam.pos[2])
+                         : 0.0f;
+    const double agl = std::max(0.0, static_cast<double>(cam.pos[1] - gH));
+    const double fovRad = std::clamp<double>(cam.fovDeg, 20.0, 100.0) * (3.14159265358979323846 / 180.0);
+    const double frustumSpan = 2.0 * distM * std::tan(fovRad * 0.5);
+    const double visibleSpanM = std::max(35.0, std::max(frustumSpan * 1.45, agl * 1.8));
+    m2DNavigator(QPointF(tx, ty), visibleSpanM);
+}
+
 void Forest3DTabWidget::updateStatusLabel(const forest3d::FrameStats *stats) {
     Model *model = GlobalSettings::instance()->model();
     if (!model || !model->isSetup()) {
         mStatusInfoLabel->setText(QStringLiteral("3D View ready — load an iLand model to populate."));
+        mStatusPerfLabel->clear();
+        updateLocationLabel();
         return;
     }
     const int yr = completedSimulationYear();
-    QString info = QStringLiteral("Year %1 | Trees: %2 | Snags: %3 | Logs: %4 | Sapling cells: %5 | Bridge: %6 ms")
+    QString info = QStringLiteral("Year %1 | Trees: %2 | Snags: %3 | Logs: %4 | Saplings: %5")
                        .arg(yr)
                        .arg(mLastBuildStats.renderedLivingTrees)
                        .arg(mLastBuildStats.standingSnags)
                        .arg(mLastBuildStats.lyingDeadwood)
-                       .arg(mLastBuildStats.saplingCellsPopulated)
-                       .arg(mLastBuildStats.buildMs, 0, 'f', 1);
+                       .arg(mLastBuildStats.saplingCellsPopulated);
+    if (mLastBuildStats.understoryCellsPopulated > 0) {
+        info += QStringLiteral(" | Understory: %1").arg(mLastBuildStats.understoryCellsPopulated);
+    }
+    info += QStringLiteral(" | Bridge: %1 ms").arg(mLastBuildStats.buildMs, 0, 'f', 1);
     if (mSceneDirty) info += QStringLiteral(" (pending refresh)");
     mStatusInfoLabel->setText(info);
 
-    if (stats && mBridge.lastMapping().isValid()) {
-        const auto cam = mViewport->cameraState();
-        double ix = 0.0, iy = 0.0, iz = 0.0;
-        mBridge.lastMapping().forest3dToIland(cam.pos[0], cam.pos[1], cam.pos[2], ix, iy, iz);
+    if (stats) {
         const float gpuMs = stats->totalGpuMs;
         const float fpsEst = (gpuMs > 0.1f) ? (1000.0f / gpuMs) : 0.0f;
         mStatusPerfLabel->setText(
-            QStringLiteral("Cam (%1, %2, %3 m) | GPU %4 ms (%5 FPS)")
-                .arg(ix, 0, 'f', 0)
-                .arg(iy, 0, 'f', 0)
-                .arg(iz, 0, 'f', 0)
+            QStringLiteral("GPU %1 ms (%2 FPS)")
                 .arg(gpuMs, 0, 'f', 1)
                 .arg(fpsEst, 0, 'f', 0));
     }
+    updateLocationLabel();
 }
 
 QImage Forest3DTabWidget::grabCurrentImage() {

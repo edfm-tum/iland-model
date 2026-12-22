@@ -99,10 +99,11 @@ struct PdbDataset {
 // 2x2 m Understory & Sapling Grid Containers
 // -----------------------------------------------------------------------------
 struct UnderstoryGridData {
-    int                         width = 0;
-    int                         height = 0;
-    float                       cellSize = 2.0f;
-    std::vector<UnderstoryCell> cells;
+    int                             width = 0;
+    int                             height = 0;
+    float                           cellSize = 2.0f;
+    std::vector<UnderstoryCell>     cells;
+    std::vector<UnderstoryPftEntry> pftTable;  // Optional runtime PFT overrides (1-based index = idx + 1)
 
     bool isValid() const noexcept { return width > 0 && height > 0 && cells.size() == static_cast<size_t>(width) * height; }
 };

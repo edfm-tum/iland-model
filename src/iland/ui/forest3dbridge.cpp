@@ -34,6 +34,9 @@
 #include "species.h"
 #include "speciesset.h"
 #include "tree.h"
+#include "understory.h"
+#include "understorypft.h"
+#include "understoryplant.h"
 
 #include <QElapsedTimer>
 #include <QJSEngine>
@@ -165,6 +168,77 @@ struct SpeciesLookupEntry {
     uint8_t  tintSlot     = 0;
     bool     valid        = false;
 };
+
+uint8_t resolveBaseUnderstoryPakPftId(const UnderstoryPFT *pft) noexcept {
+    if (!pft) return 1u;
+    const QString vis = pft->visualType().trimmed().toLower();
+    if (!vis.isEmpty()) {
+        if (vis == QLatin1String("grass") || vis == QLatin1String("gram") ||
+            vis == QLatin1String("graminoid") || vis == QLatin1String("graminoids")) {
+            return 1u;
+        }
+        if (vis == QLatin1String("sedge") || vis == QLatin1String("rush") || vis == QLatin1String("carex")) {
+            return 2u;
+        }
+        if (vis == QLatin1String("forb") || vis == QLatin1String("forbs") ||
+            vis == QLatin1String("herb") || vis == QLatin1String("herbs")) {
+            return 3u;
+        }
+        if (vis == QLatin1String("fern") || vis == QLatin1String("ferns") || vis == QLatin1String("bracken")) {
+            return 4u;
+        }
+        if (vis == QLatin1String("dwarf_shrub") || vis == QLatin1String("dwarfshrub") ||
+            vis == QLatin1String("sshr") || vis == QLatin1String("short_shrub") ||
+            vis == QLatin1String("shortshrub") || vis == QLatin1String("heath") ||
+            vis == QLatin1String("bilberry")) {
+            return 5u;
+        }
+        if (vis == QLatin1String("shrub") || vis == QLatin1String("shrubs") ||
+            vis == QLatin1String("tshr") || vis == QLatin1String("tall_shrub") ||
+            vis == QLatin1String("tallshrub") || vis == QLatin1String("bush") ||
+            vis == QLatin1String("bushes")) {
+            return 6u;
+        }
+    }
+
+    const QString name = pft->name().trimmed().toLower();
+    if (name.startsWith(QLatin1String("tshr")) || name.contains(QLatin1String("tall_shrub")) ||
+        name.contains(QLatin1String("tallshrub")) || name.contains(QLatin1String("bush"))) {
+        return 6u;
+    }
+    if (name.startsWith(QLatin1String("sshr")) || name.contains(QLatin1String("dwarf")) ||
+        name.contains(QLatin1String("short_shrub")) || name.contains(QLatin1String("shortshrub")) ||
+        name.contains(QLatin1String("heath")) || name.contains(QLatin1String("vacc"))) {
+        return 5u;
+    }
+    if (name.contains(QLatin1String("shrub"))) return 6u;
+    if (name.contains(QLatin1String("fern")) || name.contains(QLatin1String("pter")) ||
+        name.contains(QLatin1String("dryo"))) {
+        return 4u;
+    }
+    if (name.contains(QLatin1String("sedge")) || name.contains(QLatin1String("carex"))) return 2u;
+    if (name.startsWith(QLatin1String("gram")) || name.contains(QLatin1String("grass"))) return 1u;
+    if (name.startsWith(QLatin1String("forb")) || name.contains(QLatin1String("herb"))) return 3u;
+    return 1u;
+}
+
+bool parseOptionalPftColor(const QString &raw, uint8_t outRgba[4]) {
+    const QString t = raw.trimmed();
+    if (t.isEmpty() || t.compare(QLatin1String("na"), Qt::CaseInsensitive) == 0 ||
+        t.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0) {
+        return false;
+    }
+    QColor c = QColor::fromString(t);
+    if (!c.isValid() && t.size() == 6) {
+        c = QColor::fromString(QLatin1Char('#') + t);
+    }
+    if (!c.isValid()) return false;
+    outRgba[0] = static_cast<uint8_t>(c.red());
+    outRgba[1] = static_cast<uint8_t>(c.green());
+    outRgba[2] = static_cast<uint8_t>(c.blue());
+    outRgba[3] = 255u;
+    return true;
+}
 
 } // namespace
 
@@ -1107,9 +1181,230 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
     }
 
     // -------------------------------------------------------------------------
-    // 5. Understory hook (intentionally omitted for now; upcoming iLand understory
-    //    module will populate scene->understory with multi-PFT UnderstoryCell data).
+    // 5. Pack 2x2 m Understory Grid (top 3 co-occurring PFT layers per cell)
     // -------------------------------------------------------------------------
+    Understory *us = model->understory();
+    if (Model::settings().understoryEnabled && us && us->isValid() && lifGrid && !lifGrid->isEmpty()) {
+        const auto &pftList = us->PFTs();
+        int maxPftIdx = -1;
+        for (const UnderstoryPFT *pft : pftList) {
+            if (pft && pft->index() > maxPftIdx) maxPftIdx = pft->index();
+        }
+        std::vector<uint8_t> pftToRuntimeId(static_cast<size_t>(std::max(0, maxPftIdx + 1)), 0u);
+        std::vector<uint8_t> pftToBaseId(static_cast<size_t>(std::max(0, maxPftIdx + 1)), 1u);
+        std::vector<forest3d::UnderstoryPftEntry> &rtTable = scene->understory.pftTable;
+        rtTable.clear();
+
+        auto findOrAddRuntimePft = [&](const forest3d::UnderstoryPftEntry &candidate) -> uint8_t {
+            for (size_t i = 0; i < rtTable.size(); ++i) {
+                const auto &e = rtTable[i];
+                if (e.basePakPftId == candidate.basePakPftId &&
+                    e.hasColorOverride == candidate.hasColorOverride &&
+                    (!e.hasColorOverride ||
+                     (e.colorRgba[0] == candidate.colorRgba[0] &&
+                      e.colorRgba[1] == candidate.colorRgba[1] &&
+                      e.colorRgba[2] == candidate.colorRgba[2]))) {
+                    return static_cast<uint8_t>(i + 1u);
+                }
+            }
+            if (rtTable.size() < 63u) {
+                rtTable.push_back(candidate);
+                return static_cast<uint8_t>(rtTable.size());
+            }
+            // > 63 distinct tuples: fall back to matching un-tinted base archetype if present
+            for (size_t i = 0; i < rtTable.size(); ++i) {
+                if (rtTable[i].basePakPftId == candidate.basePakPftId && !rtTable[i].hasColorOverride) {
+                    return static_cast<uint8_t>(i + 1u);
+                }
+            }
+            return 1u;
+        };
+
+        for (const UnderstoryPFT *pft : pftList) {
+            if (!pft || pft->index() < 0) continue;
+            forest3d::UnderstoryPftEntry entry{};
+            entry.basePakPftId = resolveBaseUnderstoryPakPftId(pft);
+            entry.hasColorOverride = parseOptionalPftColor(pft->color(), entry.colorRgba);
+            const size_t idx = static_cast<size_t>(pft->index());
+            pftToBaseId[idx] = entry.basePakPftId;
+            pftToRuntimeId[idx] = findOrAddRuntimePft(entry);
+        }
+
+        const auto &stateList = us->states();
+        struct PackedUsState {
+            uint8_t runtimePftId = 0u;
+            uint8_t sizeState    = 0u;
+            float   cover01      = 0.0f;
+            float   heightM      = 0.0f;
+            float   rankWeight   = 0.0f;
+        };
+        std::vector<PackedUsState> stateTable(static_cast<size_t>(stateList.size()));
+        for (int si = 0; si < stateList.size(); ++si) {
+            const UnderstoryState *st = stateList[si];
+            if (!st || !st->pft() || st->pft()->index() < 0) continue;
+            const size_t pIdx = static_cast<size_t>(st->pft()->index());
+            if (pIdx >= pftToRuntimeId.size()) continue;
+            const uint8_t rtId = pftToRuntimeId[pIdx];
+            if (rtId == 0u) continue;
+            const uint8_t baseId = pftToBaseId[pIdx];
+            const float hM = static_cast<float>(std::clamp(st->height(), 0.0, 4.0));
+            const float cov = static_cast<float>(std::clamp(st->cover(), 0.0, 1.0));
+            PackedUsState ps{};
+            ps.runtimePftId = rtId;
+            ps.sizeState = forest3d::quantizeUnderstorySizeState(baseId, hM);
+            ps.cover01 = cov;
+            ps.heightM = hM;
+            ps.rankWeight = cov * std::max(0.25f, hM);
+            stateTable[static_cast<size_t>(si)] = ps;
+        }
+
+        const float ww = mCachedTerrain.worldWidth();
+        const float wd = mCachedTerrain.worldDepth();
+        float usCellSize = 2.0f;
+        int usW = std::max(1, static_cast<int>(std::lround(ww / usCellSize)));
+        int usH = std::max(1, static_cast<int>(std::lround(wd / usCellSize)));
+        constexpr int kMaxUsGridDim = 4096;
+        if (usW > kMaxUsGridDim || usH > kMaxUsGridDim) {
+            const float scale = static_cast<float>(std::max(usW, usH)) / static_cast<float>(kMaxUsGridDim);
+            usCellSize *= scale;
+            usW = std::max(1, static_cast<int>(std::lround(ww / usCellSize)));
+            usH = std::max(1, static_cast<int>(std::lround(wd / usCellSize)));
+        }
+
+        scene->understory.width = usW;
+        scene->understory.height = usH;
+        scene->understory.cellSize = usCellSize;
+        scene->understory.cells.assign(static_cast<size_t>(usW) * static_cast<size_t>(usH), forest3d::UnderstoryCell{});
+
+        struct UsLayerTmp {
+            uint8_t runtimePftId;
+            uint8_t sizeState;
+            float   cover01;
+            float   rankWeight;
+        };
+
+        for (const ResourceUnit *ru : ruList) {
+            if (!ru || ru->index() < 0) continue;
+            const UnderstoryRU *usRu = us->understoryRU(ru->index());
+            if (!usRu) continue;
+            const QPoint corner = ru->cornerPointOffset();
+
+            for (int iy = 0; iy < cPxPerRU; ++iy) {
+                for (int ix = 0; ix < cPxPerRU; ++ix) {
+                    const UnderstoryCell *uc = usRu->cell(iy * cPxPerRU + ix);
+                    if (!uc || !uc->isValid()) continue;
+
+                    const int gx = corner.x() + ix;
+                    const int gy = corner.y() + iy;
+                    const QPointF p = lifGrid->cellCenterPoint(QPoint(gx, gy));
+                    float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+                    mCoordMapping.ilandToForest3d(p.x(), p.y(), 0.0, wx, wy, wz);
+                    const int col = static_cast<int>(std::floor(wx / usCellSize));
+                    const int row = static_cast<int>(std::floor(wz / usCellSize));
+                    if (col < 0 || col >= usW || row < 0 || row >= usH) continue;
+
+                    const float lif = std::clamp(lifGrid->constValueAtIndex(gx, gy), 0.0f, 1.0f);
+                    const uint8_t lifU8 = static_cast<uint8_t>(std::lround(lif * 255.0f));
+
+                    UsLayerTmp layers[UnderstoryCell::NSlots];
+                    int nLayers = 0;
+                    const auto &plants = uc->plants();
+                    for (int k = 0; k < UnderstoryCell::NSlots; ++k) {
+                        if (!plants[k].isLiving()) continue;
+                        const int sid = static_cast<int>(plants[k].stateId());
+                        if (sid < 0 || static_cast<size_t>(sid) >= stateTable.size()) continue;
+                        const PackedUsState &ps = stateTable[static_cast<size_t>(sid)];
+                        if (ps.runtimePftId == 0u || ps.cover01 <= 0.01f) continue;
+
+                        // Merge duplicate (runtimePftId, sizeState) within the same cell
+                        bool merged = false;
+                        for (int m = 0; m < nLayers; ++m) {
+                            if (layers[m].runtimePftId == ps.runtimePftId && layers[m].sizeState == ps.sizeState) {
+                                layers[m].cover01 = std::min(1.0f, layers[m].cover01 + ps.cover01);
+                                layers[m].rankWeight = layers[m].cover01 * std::max(0.25f, ps.heightM);
+                                merged = true;
+                                break;
+                            }
+                        }
+                        if (!merged) {
+                            layers[nLayers++] = UsLayerTmp{ps.runtimePftId, ps.sizeState, ps.cover01, ps.rankWeight};
+                        }
+                    }
+
+                    forest3d::UnderstoryCell &gpuCell =
+                        scene->understory.cells[static_cast<size_t>(row) * static_cast<size_t>(usW) + static_cast<size_t>(col)];
+                    const bool wasValid = (gpuCell.flags_u8 & forest3d::UNDERSTORY_CELL_VALID) != 0u;
+                    gpuCell.flags_u8 |= forest3d::UNDERSTORY_CELL_VALID;
+                    if (usCellSize > 2.01f && wasValid) {
+                        gpuCell.lif_u8 = static_cast<uint8_t>((static_cast<uint16_t>(gpuCell.lif_u8) + lifU8) / 2u);
+                    } else {
+                        gpuCell.lif_u8 = lifU8;
+                    }
+
+                    if (nLayers == 0) continue;
+
+                    // Insertion sort descending by rankWeight so top 3 layers win
+                    for (int a = 1; a < nLayers; ++a) {
+                        const UsLayerTmp key = layers[a];
+                        int b = a - 1;
+                        while (b >= 0 && layers[b].rankWeight < key.rankWeight) {
+                            layers[b + 1] = layers[b];
+                            --b;
+                        }
+                        layers[b + 1] = key;
+                    }
+
+                    uint16_t packedNew[3] = {};
+                    const int nPack = std::min(nLayers, 3);
+                    for (int s = 0; s < nPack; ++s) {
+                        packedNew[s] = forest3d::packUnderstoryLayer(
+                            layers[s].runtimePftId, layers[s].sizeState, layers[s].cover01);
+                    }
+
+                    const bool hasExisting = (usCellSize > 2.01f) &&
+                        ((gpuCell.layers[0] | gpuCell.layers[1] | gpuCell.layers[2]) != 0u);
+                    if (hasExisting) {
+                        uint16_t combined[6] = {};
+                        float scores[6] = {};
+                        int nComb = 0;
+                        auto appendPacked = [&](uint16_t pk) {
+                            if (pk == 0u) return;
+                            uint8_t pid = 0u, sz = 0u;
+                            float cov = 0.0f;
+                            forest3d::unpackUnderstoryLayer(pk, pid, sz, cov);
+                            combined[nComb] = pk;
+                            scores[nComb] = static_cast<float>(sz + 1u) * cov;
+                            ++nComb;
+                        };
+                        for (int s = 0; s < 3; ++s) appendPacked(gpuCell.layers[s]);
+                        for (int s = 0; s < nPack; ++s) appendPacked(packedNew[s]);
+                        for (int a = 1; a < nComb; ++a) {
+                            const uint16_t keyP = combined[a];
+                            const float keyS = scores[a];
+                            int b = a - 1;
+                            while (b >= 0 && scores[b] < keyS) {
+                                combined[b + 1] = combined[b];
+                                scores[b + 1] = scores[b];
+                                --b;
+                            }
+                            combined[b + 1] = keyP;
+                            scores[b + 1] = keyS;
+                        }
+                        for (int s = 0; s < 3; ++s) {
+                            gpuCell.layers[s] = (s < nComb) ? combined[s] : 0u;
+                        }
+                    } else {
+                        for (int s = 0; s < 3; ++s) {
+                            gpuCell.layers[s] = (s < nPack) ? packedNew[s] : 0u;
+                        }
+                    }
+
+                    ++result.stats.understoryCellsPopulated;
+                    result.stats.understoryLayersPacked += nPack;
+                }
+            }
+        }
+    }
 
     // -------------------------------------------------------------------------
     // 6. Compute sensible default overview & close-up cameras centered on model extent

@@ -66,6 +66,7 @@ public:
     QImage grabCurrentImage();
 
     void set2DViewportProvider(std::function<QRectF()> provider) { m2DViewRectProvider = std::move(provider); }
+    void set2DNavigator(std::function<void(QPointF, double)> navigator) { m2DNavigator = std::move(navigator); }
     void setTabActivator(std::function<void()> activator) { mTabActivator = std::move(activator); }
     void activateTab();
 
@@ -164,6 +165,9 @@ private:
     void updateBookmarksCombo();
     void updateOverlayOnViewport();
     void updateStatusLabel(const forest3d::FrameStats *stats = nullptr);
+    void updateLocationLabel();
+    void onTerrainClicked(float wx, float wy, float wz, float distanceM);
+    void onShowIn2D();
 
     forest3d::ForestWidget *mViewport = nullptr;
     QWidget                *mScenePanel = nullptr;
@@ -173,6 +177,9 @@ private:
     QLabel      *mSetupBannerLabel = nullptr;
     QLabel      *mStatusInfoLabel = nullptr;
     QLabel      *mStatusPerfLabel = nullptr;
+    QLabel      *mStatusLocLabel = nullptr;
+    QPushButton *mShowIn2DBtn = nullptr;
+    QPushButton *mSetupBtn = nullptr;
 
     // Left dock controls (Scene & Layers)
     QComboBox      *mCamModeCombo = nullptr;
@@ -188,6 +195,7 @@ private:
     QCheckBox   *mCbSaplings = nullptr;
     QCheckBox   *mCbDeadStanding = nullptr;
     QCheckBox   *mCbDeadLying = nullptr;
+    QCheckBox   *mCbUnderstory = nullptr;
     QComboBox   *mOverlayCombo = nullptr;
     BoundSlider *mOverlayOpacitySlider = nullptr;
 
@@ -243,8 +251,15 @@ private:
     bool         mHasCameraForModel = false;
     int          mLastSimulatedYear = 0;
 
-    std::function<QRectF()> m2DViewRectProvider;
-    std::function<void()>   mTabActivator;
+    bool   mHasClickedTerrain = false;
+    double mClickedIlandX = 0.0;
+    double mClickedIlandY = 0.0;
+    double mClickedIlandZ = 0.0;
+    float  mClickedDistanceM = 0.0f;
+
+    std::function<QRectF()>                m2DViewRectProvider;
+    std::function<void(QPointF, double)>   m2DNavigator;
+    std::function<void()>                  mTabActivator;
 };
 
 #endif // FOREST3DTAB_H

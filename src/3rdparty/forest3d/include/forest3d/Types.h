@@ -232,6 +232,56 @@ inline UnderstoryCell makeLegacyGrassCell(float grassCover01, float lif01, uint8
     return cell;
 }
 
+// 8-step nominal height ladders (size_state 0..7) mapped onto the 3 baked pak prototypes (S0, S1, S2).
+// Base pak PFT IDs: 1=grass, 2=sedge, 3=forb, 4=fern, 5=dwarf_shrub, 6=shrub.
+inline const float* understorySizeStateHeights(uint8_t basePakPftId) noexcept {
+    static constexpr float kGrass[8]      = {0.12f, 0.22f, 0.35f, 0.50f, 0.70f, 0.90f, 1.15f, 1.40f};
+    static constexpr float kSedge[8]      = {0.12f, 0.20f, 0.32f, 0.45f, 0.60f, 0.78f, 1.00f, 1.25f};
+    static constexpr float kForb[8]       = {0.12f, 0.22f, 0.35f, 0.50f, 0.70f, 0.95f, 1.25f, 1.60f};
+    static constexpr float kFern[8]       = {0.15f, 0.28f, 0.45f, 0.65f, 0.90f, 1.15f, 1.45f, 1.80f};
+    static constexpr float kDwarfShrub[8] = {0.12f, 0.22f, 0.35f, 0.50f, 0.68f, 0.88f, 1.10f, 1.35f};
+    static constexpr float kShrub[8]      = {0.25f, 0.55f, 0.95f, 1.45f, 2.00f, 2.60f, 3.25f, 3.95f};
+    switch (basePakPftId) {
+    case 2: return kSedge;
+    case 3: return kForb;
+    case 4: return kFern;
+    case 5: return kDwarfShrub;
+    case 6: return kShrub;
+    default: return kGrass;
+    }
+}
+
+inline uint8_t understorySizeStateToPakSlot(uint8_t sizeState, uint8_t numPakStates) noexcept {
+    if (numPakStates <= 1u) return 0u;
+    if (numPakStates == 2u) return (sizeState < 4u) ? 0u : 1u;
+    // Map 0..1 -> S0, 2..3 -> S1, 4..7 -> S2 (clamped to numPakStates - 1)
+    const uint8_t s = (sizeState < 2u) ? 0u : ((sizeState < 4u) ? 1u : 2u);
+    return std::min<uint8_t>(s, static_cast<uint8_t>(numPakStates - 1u));
+}
+
+inline uint8_t quantizeUnderstorySizeState(uint8_t basePakPftId, float heightM) noexcept {
+    const float* h = understorySizeStateHeights(basePakPftId);
+    uint8_t best = 0u;
+    float bestErr = std::fabs(heightM - h[0]);
+    for (uint8_t i = 1u; i < 8u; ++i) {
+        const float err = std::fabs(heightM - h[i]);
+        if (err < bestErr) {
+            bestErr = err;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Runtime understory PFT descriptor mapping a 1-based cell pft_id (1..63) to a baked archetype
+// with optional sRGB tint color and render distance overrides.
+struct UnderstoryPftEntry {
+    uint8_t basePakPftId          = 1;     // 1-based PakUnderstoryPftDesc index (1=grass..6=shrub)
+    bool    hasColorOverride      = false;
+    uint8_t colorRgba[4]          = {0, 0, 0, 0}; // sRGB tint color when hasColorOverride == true
+    float   maxRenderDistOverride = 0.0f;  // <= 0 uses base archetype max_render_dist
+};
+
 // -----------------------------------------------------------------------------
 // 2x2 m Sapling Regeneration Cell (8 bytes -> GL_RG32UI 2D Texture)
 // -----------------------------------------------------------------------------

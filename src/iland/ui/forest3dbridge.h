@@ -121,6 +121,8 @@ struct Forest3DBuildStats {
     int     saplingCohortsPacked  = 0;
     int     totalSaplingCells     = 0;
     int     matchedSaplingCells   = 0;
+    int     understoryCellsPopulated = 0;
+    int     understoryLayersPacked   = 0;
     bool    saplingFilterApplied  = false;
     double  buildMs               = 0.0;
     double  computedRampMin       = 0.0;
@@ -156,8 +158,7 @@ public:
                                forest3d::CameraKeyframe &outOverview,
                                forest3d::CameraKeyframe &outCloseup) const;
 
-    // Build complete SceneData (terrain, living trees, standing snags, lying deadwood, 2m saplings).
-    // Note: grass / understory extraction is intentionally omitted until iLand's understory module lands.
+    // Build complete SceneData (terrain, living trees, standing snags, lying deadwood, 2m saplings & understory).
     Forest3DBuildResult buildScene(Model *model,
                                    const forest3d::SpeciesMapper &mapper,
                                    const Forest3DBuildOptions &opts);
