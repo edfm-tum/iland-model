@@ -119,6 +119,9 @@ struct Forest3DBuildStats {
     int     lyingDeadwood         = 0;
     int     saplingCellsPopulated = 0;
     int     saplingCohortsPacked  = 0;
+    int     totalSaplingCells     = 0;
+    int     matchedSaplingCells   = 0;
+    bool    saplingFilterApplied  = false;
     double  buildMs               = 0.0;
     double  computedRampMin       = 0.0;
     double  computedRampMax       = 1.0;

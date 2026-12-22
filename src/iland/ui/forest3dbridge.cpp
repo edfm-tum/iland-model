@@ -578,10 +578,28 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
     DeadTreeWrapper deadWrapper;
     Expression deadFilterExpr;
     bool hasDeadFilter = tryCompileExpression(deadFilterExpr, deadWrapper, opts.deadTreeFilterExpression, result.stats.deadFilterError);
+    if (!hasDeadFilter &&
+        opts.deadTreeFilterExpression.trimmed().isEmpty() &&
+        !opts.treeFilterExpression.trimmed().isEmpty() &&
+        opts.filterMode == Forest3DFilterMode::HideNonMatching) {
+        QString ignoredErr;
+        hasDeadFilter = tryCompileExpression(deadFilterExpr, deadWrapper, opts.treeFilterExpression, ignoredErr);
+    }
 
     SaplingWrapper sapWrapper;
     Expression sapFilterExpr;
     bool hasSapFilter = tryCompileExpression(sapFilterExpr, sapWrapper, opts.saplingFilterExpression, result.stats.saplingFilterError);
+    if (hasSapFilter) {
+        result.stats.saplingFilterApplied = true;
+    } else if (opts.saplingFilterExpression.trimmed().isEmpty() &&
+               !opts.treeFilterExpression.trimmed().isEmpty() &&
+               opts.filterMode == Forest3DFilterMode::HideNonMatching) {
+        QString ignoredErr;
+        if (tryCompileExpression(sapFilterExpr, sapWrapper, opts.treeFilterExpression, ignoredErr)) {
+            hasSapFilter = true;
+            result.stats.saplingFilterApplied = true;
+        }
+    }
 
     // -------------------------------------------------------------------------
     // 3. Extract Living Trees, Standing Snags, and Lying Deadwood
@@ -961,6 +979,7 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
                         if (sc.saplings[k].is_occupied()) ++nOccupiedRaw;
                     }
                     if (nOccupiedRaw == 0) continue;
+                    ++result.stats.totalSaplingCells;
 
                     int n3d = 0;
                     int nSmall = 0;
@@ -976,6 +995,7 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
                             } catch (const IException &eEx) {
                                 if (result.stats.saplingFilterError.isEmpty()) result.stats.saplingFilterError = eEx.message();
                                 hasSapFilter = false;
+                                result.stats.saplingFilterApplied = false;
                             }
                         }
                         const ResourceUnitSpecies *rus = ruSp[st.species_index];
@@ -1039,15 +1059,46 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
 
                     forest3d::SaplingCellGPU &gpuCell =
                         scene->saplings.cells[static_cast<size_t>(row) * static_cast<size_t>(sapW) + static_cast<size_t>(col)];
+                    uint16_t packedNew[4] = {};
                     for (int s = 0; s < nPack; ++s) {
                         // Clamp < 0.25 m seedlings to <= 0.20 m so 5 cm quantization (h5 = 1..4)
                         // never rounds up to 0.25 m and accidentally spawns a 3D sapling model.
                         const float hPack = (packedSlots[s].height < 0.25f)
                                                 ? std::min(packedSlots[s].height, 0.20f)
                                                 : packedSlots[s].height;
-                        gpuCell.slot(s) = forest3d::packSaplingSlot(
+                        packedNew[s] = forest3d::packSaplingSlot(
                             packedSlots[s].pakSp1, hPack, packedSlots[s].sprout, packedSlots[s].browsed, dense);
                     }
+                    const bool hasExisting = (sapCellSize > 2.01f) &&
+                        ((gpuCell.slot(0) | gpuCell.slot(1) | gpuCell.slot(2) | gpuCell.slot(3)) != 0u);
+                    if (hasExisting) {
+                        uint16_t merged[8] = {};
+                        int nMerged = 0;
+                        for (int s = 0; s < 4; ++s) {
+                            if (gpuCell.slot(s) != 0u) merged[nMerged++] = gpuCell.slot(s);
+                        }
+                        for (int s = 0; s < nPack; ++s) {
+                            if (packedNew[s] != 0u) merged[nMerged++] = packedNew[s];
+                        }
+                        for (int a = 1; a < nMerged; ++a) {
+                            const uint16_t key = merged[a];
+                            const uint16_t keyH = (key >> 6u) & 0x7Fu;
+                            int b = a - 1;
+                            while (b >= 0 && ((merged[b] >> 6u) & 0x7Fu) < keyH) {
+                                merged[b + 1] = merged[b];
+                                --b;
+                            }
+                            merged[b + 1] = key;
+                        }
+                        for (int s = 0; s < 4; ++s) {
+                            gpuCell.slot(s) = (s < nMerged) ? merged[s] : 0u;
+                        }
+                    } else {
+                        for (int s = 0; s < 4; ++s) {
+                            gpuCell.slot(s) = (s < nPack) ? packedNew[s] : 0u;
+                        }
+                    }
+                    ++result.stats.matchedSaplingCells;
                     ++result.stats.saplingCellsPopulated;
                     result.stats.saplingCohortsPacked += nPack;
                 }

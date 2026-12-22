@@ -24,7 +24,7 @@ namespace forest3d {
 namespace {
 
 constexpr uint32_t kMaxScatterInstances = 380000u;
-constexpr uint32_t kMinVisibleGeomCap   = 262144u;
+constexpr uint32_t kMinVisibleGeomCap   = 524288u;
 constexpr uint32_t kMinVisibleImpCap    = 524288u;
 constexpr int      kDefaultCsmSize      = 2048;
 constexpr int      kCsmCascades         = 3;
@@ -874,55 +874,103 @@ struct ForestRenderer::Impl {
             return drawn;
         }
 
-        // Distance-adaptive recursive quadtree for crisp near cliffs and ridges
+        // Distance-adaptive recursive quadtree for crisp near cliffs and ridges.
+        // Collect visible root tiles sorted front-to-back and reserve budget for every
+        // committed node/sibling so large landscapes never drop terrain patches.
         const float maxDim = std::max(ww, wd);
         const float rootSize = std::clamp(maxDim / 8.0f, 256.0f, 1024.0f);
         const int rxCount = std::max(1, static_cast<int>(std::ceil(ww / rootSize)));
         const int rzCount = std::max(1, static_cast<int>(std::ceil(wd / rootSize)));
         const float clampedMin = std::max(16.0f, minPatchSize);
         const float splitFactor = 2.6f;
-        const uint32_t maxPatches = 1400u;
+        const uint32_t maxPatches = 4096u;
 
-        std::function<void(float, float, float, float, int)> emitNode =
-            [&](float x0, float z0, float pw, float pd, int depth) {
-                if (x0 >= ww || z0 >= wd || drawn >= maxPatches) return;
-                const float x1 = std::min(x0 + pw, ww);
-                const float z1 = std::min(z0 + pd, wd);
+        struct PatchNode {
+            float x0, z0, pw, pd, aw, ad, dist;
+        };
+
+        auto nodeDist = [&](float x0, float z0, float x1, float z1) {
+            const float cx = std::clamp(camPos.x, x0, x1);
+            const float cz = std::clamp(camPos.z, z0, z1);
+            const float cy = std::clamp(camPos.y, terrainData.minElev, terrainData.maxElev);
+            return glm::length(camPos - glm::vec3(cx, cy, cz));
+        };
+
+        std::vector<PatchNode> visibleRoots;
+        visibleRoots.reserve(static_cast<size_t>(rxCount) * static_cast<size_t>(rzCount));
+        for (int rz = 0; rz < rzCount; ++rz) {
+            for (int rx = 0; rx < rxCount; ++rx) {
+                const float x0 = rx * rootSize;
+                const float z0 = rz * rootSize;
+                if (x0 >= ww || z0 >= wd) continue;
+                const float x1 = std::min(x0 + rootSize, ww);
+                const float z1 = std::min(z0 + rootSize, wd);
                 const float aw = x1 - x0;
                 const float ad = z1 - z0;
-                if (aw <= 0.1f || ad <= 0.1f) return;
+                if (aw <= 0.1f || ad <= 0.1f) continue;
+                if (doCull && !aabbInFrustum(frustum,
+                        glm::vec3(x0, terrainData.minElev - 12.0f, z0),
+                        glm::vec3(x1, terrainData.maxElev + 12.0f, z1))) {
+                    continue;
+                }
+                visibleRoots.push_back({x0, z0, rootSize, rootSize, aw, ad, nodeDist(x0, z0, x1, z1)});
+            }
+        }
+        std::sort(visibleRoots.begin(), visibleRoots.end(),
+                  [](const PatchNode& a, const PatchNode& b) { return a.dist < b.dist; });
 
-                const glm::vec3 bmin(x0, terrainData.minElev - 12.0f, z0);
-                const glm::vec3 bmax(x1, terrainData.maxElev + 12.0f, z1);
-                if (doCull && !aabbInFrustum(frustum, bmin, bmax)) return;
-
-                const float nodeMax = std::max(aw, ad);
-                // Distance from camera to closest point on node XZ box (vertical clamped to DEM range)
-                const float cx = std::clamp(camPos.x, x0, x1);
-                const float cz = std::clamp(camPos.z, z0, z1);
-                const float cy = std::clamp(camPos.y, terrainData.minElev, terrainData.maxElev);
-                const float dist = glm::length(camPos - glm::vec3(cx, cy, cz));
-
-                if (depth < 6 && nodeMax > clampedMin * 1.05f && dist < splitFactor * nodeMax && (drawn + 4u) < maxPatches) {
-                    const float hw = pw * 0.5f;
-                    const float hd = pd * 0.5f;
-                    emitNode(x0,      z0,      hw, hd, depth + 1);
-                    emitNode(x0 + hw, z0,      hw, hd, depth + 1);
-                    emitNode(x0,      z0 + hd, hw, hd, depth + 1);
-                    emitNode(x0 + hw, z0 + hd, hw, hd, depth + 1);
-                    return;
+        std::function<void(const PatchNode&, int, uint32_t)> emitNode =
+            [&](const PatchNode& node, int depth, uint32_t reservedSlots) {
+                const float nodeMax = std::max(node.aw, node.ad);
+                if (depth < 6 && nodeMax > clampedMin * 1.05f && node.dist < splitFactor * nodeMax &&
+                    (drawn + 4u + reservedSlots) <= maxPatches) {
+                    const float hw = node.pw * 0.5f;
+                    const float hd = node.pd * 0.5f;
+                    PatchNode children[4];
+                    int nVis = 0;
+                    const float offs[4][2] = {{0.0f, 0.0f}, {hw, 0.0f}, {0.0f, hd}, {hw, hd}};
+                    for (int ci = 0; ci < 4; ++ci) {
+                        const float cx0 = node.x0 + offs[ci][0];
+                        const float cz0 = node.z0 + offs[ci][1];
+                        if (cx0 >= ww || cz0 >= wd) continue;
+                        const float cx1 = std::min(cx0 + hw, ww);
+                        const float cz1 = std::min(cz0 + hd, wd);
+                        const float caw = cx1 - cx0;
+                        const float cad = cz1 - cz0;
+                        if (caw <= 0.1f || cad <= 0.1f) continue;
+                        if (doCull && !aabbInFrustum(frustum,
+                                glm::vec3(cx0, terrainData.minElev - 12.0f, cz0),
+                                glm::vec3(cx1, terrainData.maxElev + 12.0f, cz1))) {
+                            continue;
+                        }
+                        children[nVis++] = {cx0, cz0, hw, hd, caw, cad, nodeDist(cx0, cz0, cx1, cz1)};
+                    }
+                    if (nVis > 0) {
+                        for (int a = 1; a < nVis; ++a) {
+                            const PatchNode key = children[a];
+                            int b = a - 1;
+                            while (b >= 0 && children[b].dist > key.dist) {
+                                children[b + 1] = children[b];
+                                --b;
+                            }
+                            children[b + 1] = key;
+                        }
+                        for (int ci = 0; ci < nVis; ++ci) {
+                            emitNode(children[ci], depth + 1, reservedSlots + static_cast<uint32_t>(nVis - 1 - ci));
+                        }
+                        return;
+                    }
                 }
 
                 gl.uniform1f(locSkirt, std::max(nodeMax * 0.08f, 6.0f));
-                gl.uniform4f(locRect, x0, z0, aw, ad);
+                gl.uniform4f(locRect, node.x0, node.z0, node.aw, node.ad);
                 glDrawElements(GL_TRIANGLES, terrainIndexCount, GL_UNSIGNED_INT, nullptr);
                 ++drawn;
             };
 
-        for (int rz = 0; rz < rzCount; ++rz) {
-            for (int rx = 0; rx < rxCount; ++rx) {
-                emitNode(rx * rootSize, rz * rootSize, rootSize, rootSize, 0);
-            }
+        for (size_t ri = 0; ri < visibleRoots.size(); ++ri) {
+            const uint32_t remainingRoots = static_cast<uint32_t>(visibleRoots.size() - 1 - ri);
+            emitNode(visibleRoots[ri], 0, remainingRoots);
         }
         gl.bindVertexArray(0);
         return drawn;
@@ -965,7 +1013,7 @@ struct ForestRenderer::Impl {
 
     void bindScatterUniforms(GLuint prog, const glm::vec3& camPos) {
         const GLint lBase = gl.getUniformLocation(prog, "uSaplingScatterBase");
-        if (lBase >= 0) gl.uniform1ui(lBase, 0xFFFFFFFFu);
+        if (lBase >= 0) gl.uniform1ui(lBase, staticInstanceCount);
         const GLint lBox = gl.getUniformLocation(prog, "uScatterBoxParams");
         if (lBox >= 0) gl.uniform2f(lBox, kScatterBoxRadius, kScatterBoxRadius);
         const GLint lCu = gl.getUniformLocation(prog, "uScatterCamUnderstory");
@@ -1509,7 +1557,7 @@ bool ForestRenderer::setInstances(const std::vector<TreeTileHeader>& tiles,
                          instances.data());
     }
 
-    const uint32_t neededVisGeom = std::max(kMinVisibleGeomCap, std::min(neededInstCap, 1048576u));
+    const uint32_t neededVisGeom = std::max(kMinVisibleGeomCap, std::min(neededInstCap, 1572864u));
     const uint32_t neededVisImp  = std::max(kMinVisibleImpCap, std::min(neededInstCap, 1572864u));
     if (!m_impl->ssboVisInst || neededVisGeom > m_impl->visInstCapacity) {
         if (!m_impl->ssboVisInst) gl.genBuffers(1, &m_impl->ssboVisInst);
@@ -1808,15 +1856,19 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
             bindScatterUniforms(progCullCount, camPos);
             gl.dispatchCompute(cullGroups, 1, 1);
             gl.memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        }
 
-            gl.useProgram(progPrefixSum);
-            gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uProtoCount"), protoCount);
-            gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uSubmeshCount"), submeshCount);
-            gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uMaxVisibleInstances"), visInstCapacity);
-            gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uMaxVisibleImpostors"), visImpCapacity);
-            gl.dispatchCompute(1, 1, 1);
-            gl.memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+        // Always run prefix-sum even when cullGroups == 0 so indirect draw commands
+        // are zeroed and stale previous-frame commands can never render.
+        gl.useProgram(progPrefixSum);
+        gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uProtoCount"), protoCount);
+        gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uSubmeshCount"), submeshCount);
+        gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uMaxVisibleInstances"), visInstCapacity);
+        gl.uniform1ui(gl.getUniformLocation(progPrefixSum, "uMaxVisibleImpostors"), visImpCapacity);
+        gl.dispatchCompute(1, 1, 1);
+        gl.memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 
+        if (cullGroups > 0) {
             gl.useProgram(progCullScatter);
             gl.uniform1ui(gl.getUniformLocation(progCullScatter, "uStaticCount"), staticInstanceCount);
             gl.uniform1ui(gl.getUniformLocation(progCullScatter, "uBaseScatterIdx"), staticInstanceCount);

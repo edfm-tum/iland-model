@@ -361,6 +361,13 @@ void computeInstanceBasis(vec3 worldPos,
     }
 }
 
+// Exact half-texel DEM height sampling matching CPU TerrainData::sampleHeight()
+float sampleDemHeight(sampler2D hTex, vec2 uv01) {
+    vec2 sz = max(vec2(textureSize(hTex, 0)), vec2(2.0));
+    vec2 tc = (clamp(uv01, vec2(0.0), vec2(1.0)) * (sz - 1.0) + 0.5) / sz;
+    return texture(hTex, tc).r;
+}
+
 // Compute 3-cascade CSM shadow visibility (4-tap PCF)
 float sampleCsmShadow(sampler2DArrayShadow csmTex,
                       mat4 csmMat[3],
@@ -425,7 +432,7 @@ void main() {
     vec2 wxz = uPatchRect.xy + aGridUV * uPatchRect.zw;
     wxz = clamp(wxz, vec2(0.0), uWorldSize);
     vec2 uv = wxz / max(uWorldSize, vec2(1.0));
-    float h = texture(uHeightTex, uv).r - aSkirt * uSkirtDepth;
+    float h = sampleDemHeight(uHeightTex, uv) - aSkirt * uSkirtDepth;
     vec3 wp = vec3(wxz.x, h, wxz.y);
     vec4 clip = uViewProj * vec4(wp, 1.0);
     gl_Position = clip;
@@ -498,15 +505,15 @@ float vnoise(vec2 p) {
 }
 
 vec3 computeTerrainNormal(vec2 uv) {
-    vec2 texSz = vec2(textureSize(uHeightTex, 0));
-    vec2 du = vec2(1.0 / max(texSz.x, 2.0), 0.0);
-    vec2 dv = vec2(0.0, 1.0 / max(texSz.y, 2.0));
-    float hL = texture(uHeightTex, clamp(uv - du, 0.0, 1.0)).r;
-    float hR = texture(uHeightTex, clamp(uv + du, 0.0, 1.0)).r;
-    float hD = texture(uHeightTex, clamp(uv - dv, 0.0, 1.0)).r;
-    float hU = texture(uHeightTex, clamp(uv + dv, 0.0, 1.0)).r;
-    float sx = max(uWorldSize.x / max(texSz.x - 1.0, 1.0), 0.5);
-    float sz = max(uWorldSize.y / max(texSz.y - 1.0, 1.0), 0.5);
+    vec2 texSz = max(vec2(textureSize(uHeightTex, 0)), vec2(2.0));
+    vec2 du = vec2(1.0 / (texSz.x - 1.0), 0.0);
+    vec2 dv = vec2(0.0, 1.0 / (texSz.y - 1.0));
+    float hL = sampleDemHeight(uHeightTex, uv - du);
+    float hR = sampleDemHeight(uHeightTex, uv + du);
+    float hD = sampleDemHeight(uHeightTex, uv - dv);
+    float hU = sampleDemHeight(uHeightTex, uv + dv);
+    float sx = max(uWorldSize.x / (texSz.x - 1.0), 0.5);
+    float sz = max(uWorldSize.y / (texSz.y - 1.0), 0.5);
     return normalize(vec3((hL - hR) / (2.0 * sx), 1.0, (hD - hU) / (2.0 * sz)));
 }
 
@@ -921,7 +928,7 @@ void main() {
             vec2 jit = (vec2(hashF(seed + 1u), hashF(seed + 2u)) - 0.5) * uCellSize * 0.85;
             vec2 wxz = cellCenterXZ + jit;
             if (wxz.x < 0.0 || wxz.y < 0.0 || wxz.x > uWorldSize.x || wxz.y > uWorldSize.y) continue;
-            float wy = texture(uHeightTex, wxz / max(uWorldSize, vec2(1.0))).r;
+            float wy = sampleDemHeight(uHeightTex, wxz / max(uWorldSize, vec2(1.0)));
             float hScale = mix(0.78, 1.25, hashF(seed + 3u)) * mix(0.75, 1.15, cover);
             float rScale = protos[protoId].aabbMax.w * hScale * mix(0.9, 1.25, cover);
             uint fl = ((cellFlags & 2u) != 0u) ? ((4u << TREE_FLAG_REASON_SHIFT) | 1u) : 0u;
@@ -932,7 +939,7 @@ void main() {
         uvec2 raw = texelFetch(uSaplingTex, cell, 0).rg;
         if ((raw.x | raw.y) == 0u) return;
 
-        float wyCell = texture(uHeightTex, cellCenterXZ / max(uWorldSize, vec2(1.0))).r;
+        float wyCell = sampleDemHeight(uHeightTex, cellCenterXZ / max(uWorldSize, vec2(1.0)));
         float dist3 = length(vec3(cellCenterXZ.x, wyCell, cellCenterXZ.y) - uCamPos);
         if (dist3 > uMaxDist) return;
         if (dist3 > 95.0 && !scatterSphereInFrustum(vec3(cellCenterXZ.x, wyCell + 2.0, cellCenterXZ.y), uCellSize * 2.5 + 4.0)) return;
@@ -1034,7 +1041,7 @@ void main() {
             }
             vec2 wxz = cellCenterXZ + jit;
             if (wxz.x < 0.0 || wxz.y < 0.0 || wxz.x > uWorldSize.x || wxz.y > uWorldSize.y) continue;
-            float wy = texture(uHeightTex, wxz / max(uWorldSize, vec2(1.0))).r;
+            float wy = sampleDemHeight(uHeightTex, wxz / max(uWorldSize, vec2(1.0)));
             float hDraw = (si == 0)
                 ? clamp(hM * mix(0.95, 1.05, hashF(seed + 3u)), 0.30, 4.2)
                 : clamp(hM * mix(0.86, 1.10, hashF(seed + 3u)), 0.30, 4.2);
@@ -1276,7 +1283,7 @@ void main() {
     }
 
     // Smooth per-stem fade carried from kScatterGridCS in bits 2..7 of living sapling flags
-    if (cat == CAT_SAPLING && idx >= uSaplingScatterBase) {
+    if (cat == CAT_SAPLING && idx >= uBaseScatterIdx) {
         uint fade6 = (flags >> 2u) & 0x3Fu;
         float scatFade = (fade6 > 0u) ? (float(fade6) / 63.0) : 1.0;
         fade0 *= scatFade;
@@ -1323,7 +1330,7 @@ struct DrawArraysIndirectCommand {
 };
 
 layout(std430, binding = 3)  readonly buffer SubmeshBuf { GpuSubmesh submeshes[]; };
-layout(std430, binding = 7)  readonly buffer ProtoLodCountBuf { uint protoLodCount[]; };
+layout(std430, binding = 7)  buffer ProtoLodCountBuf { uint protoLodCount[]; };
 layout(std430, binding = 8)  buffer ProtoLodOffsetBuf { uint protoLodOffset[]; };
 layout(std430, binding = 9)  buffer ProtoLodCursorBuf { uint protoLodCursor[]; };
 layout(std430, binding = 12) buffer IndirectCmdBuf { DrawElementsIndirectCommand cmds[]; };
@@ -1343,14 +1350,20 @@ void main() {
             uint c = protoLodCount[b];
             if (l < 3u) {
                 uint clampedOff = min(geomOffset, uMaxVisibleInstances);
+                uint avail = (clampedOff < uMaxVisibleInstances) ? (uMaxVisibleInstances - clampedOff) : 0u;
+                uint clampedC = min(c, avail);
                 protoLodOffset[b] = clampedOff;
+                protoLodCount[b]  = clampedC;
                 protoLodCursor[b] = 0u;
-                geomOffset += c;
+                geomOffset += clampedC;
             } else {
                 uint clampedOff = min(impOffset, uMaxVisibleImpostors);
+                uint avail = (clampedOff < uMaxVisibleImpostors) ? (uMaxVisibleImpostors - clampedOff) : 0u;
+                uint clampedC = min(c, avail);
                 protoLodOffset[b] = clampedOff;
+                protoLodCount[b]  = clampedC;
                 protoLodCursor[b] = 0u;
-                impOffset += c;
+                impOffset += clampedC;
             }
         }
     }
@@ -1510,15 +1523,15 @@ vec3 decodeInstanceWorldPos(uint idx, vec3 qPos) {
 
 vec3 sampleTerrainNormal(vec2 wxz) {
     vec2 uv = clamp(wxz / max(uWorldSize, vec2(1.0)), 0.0, 1.0);
-    vec2 texSz = vec2(textureSize(uHeightTex, 0));
-    vec2 du = vec2(1.0 / max(texSz.x, 2.0), 0.0);
-    vec2 dv = vec2(0.0, 1.0 / max(texSz.y, 2.0));
-    float hL = texture(uHeightTex, clamp(uv - du, 0.0, 1.0)).r;
-    float hR = texture(uHeightTex, clamp(uv + du, 0.0, 1.0)).r;
-    float hD = texture(uHeightTex, clamp(uv - dv, 0.0, 1.0)).r;
-    float hU = texture(uHeightTex, clamp(uv + dv, 0.0, 1.0)).r;
-    float sx = max(uWorldSize.x / max(texSz.x - 1.0, 1.0), 0.5);
-    float sz = max(uWorldSize.y / max(texSz.y - 1.0, 1.0), 0.5);
+    vec2 texSz = max(vec2(textureSize(uHeightTex, 0)), vec2(2.0));
+    vec2 du = vec2(1.0 / (texSz.x - 1.0), 0.0);
+    vec2 dv = vec2(0.0, 1.0 / (texSz.y - 1.0));
+    float hL = sampleDemHeight(uHeightTex, uv - du);
+    float hR = sampleDemHeight(uHeightTex, uv + du);
+    float hD = sampleDemHeight(uHeightTex, uv - dv);
+    float hU = sampleDemHeight(uHeightTex, uv + dv);
+    float sx = max(uWorldSize.x / (texSz.x - 1.0), 0.5);
+    float sz = max(uWorldSize.y / (texSz.y - 1.0), 0.5);
     return normalize(vec3((hL - hR) / (2.0 * sx), 1.0, (hD - hU) / (2.0 * sz)));
 }
 
@@ -1900,7 +1913,7 @@ void main() {
     vec2 wxz = uPatchRect.xy + aGridUV * uPatchRect.zw;
     wxz = clamp(wxz, vec2(0.0), uWorldSize);
     vec2 uv = wxz / max(uWorldSize, vec2(1.0));
-    float h = texture(uHeightTex, uv).r - aSkirt * uSkirtDepth;
+    float h = sampleDemHeight(uHeightTex, uv) - aSkirt * uSkirtDepth;
     vec3 wp = vec3(wxz.x, h, wxz.y);
     vec4 clip = uLightViewProj * vec4(wp, 1.0);
     gl_Position = clip;

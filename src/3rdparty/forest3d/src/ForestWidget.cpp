@@ -1249,7 +1249,7 @@ bool ForestWidget::raycastTerrainAtPixel(const QPointF& widgetPos, float& outX, 
         }
     }
 
-    const float baseStep = std::max(1.0f, (tExit - tEnter) / 600.0f);
+    const float baseStep = std::max(0.75f, (tExit - tEnter) / 2000.0f);
     float prevT = tEnter;
     bool hit = false;
     float loT = tEnter;
@@ -1266,7 +1266,7 @@ bool ForestWidget::raycastTerrainAtPixel(const QPointF& widgetPos, float& outX, 
             }
         }
         prevT = t;
-        t += std::max(baseStep, t * 0.004f);
+        t += std::max(baseStep, t * 0.0025f);
     }
     if (!hit) return false;
 
@@ -1325,6 +1325,7 @@ void ForestWidget::stepIntoForestAt(float wx, float wz, float eyeHeightM) {
     m_moveSpeed = 12.0f;
     setCameraMode(CameraMode::Flyover);
     syncOrbitFromCamera();
+    setFocus();
     update();
 }
 
@@ -1336,9 +1337,11 @@ bool ForestWidget::stepOutOfForest() {
     m_camera = m_preStepInCamera;
     m_moveSpeed = m_preStepInMoveSpeed;
     setCameraMode(m_preStepInMode);
+    clampCameraAboveTerrain(1.6f);
     syncOrbitFromCamera();
     m_hasPreStepInState = false;
     emit stepInStateChanged(false);
+    setFocus();
     update();
     return true;
 }
@@ -1451,6 +1454,15 @@ void ForestWidget::mouseMoveEvent(QMouseEvent* event) {
             m_camera.target[2] -= right.z * delta.x() * panScale;
             m_camera.target[0] += fwd.x * delta.y() * panScale;
             m_camera.target[2] += fwd.z * delta.y() * panScale;
+            const TerrainData& terrain = m_renderer.terrain();
+            if (terrain.isValid()) {
+                const float tGround = terrain.sampleHeight(
+                    std::clamp(m_camera.target[0], 0.0f, terrain.worldWidth()),
+                    std::clamp(m_camera.target[2], 0.0f, terrain.worldDepth()));
+                if (m_camera.target[1] < tGround) {
+                    m_camera.target[1] = tGround;
+                }
+            }
             updateCameraFromOrbit();
             clampCameraAboveTerrain(1.6f);
         }

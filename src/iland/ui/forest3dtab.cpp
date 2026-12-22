@@ -391,11 +391,13 @@ void Forest3DTabWidget::buildScenePanel() {
     filtRow->setSpacing(4);
     mFilterEdit = new QLineEdit(grpFilter);
     mFilterEdit->setMinimumWidth(80);
-    mFilterEdit->setPlaceholderText(QStringLiteral("Tree filter (e.g. dbh > 25 and species = piab)"));
+    mFilterEdit->setPlaceholderText(QStringLiteral("Filter (e.g. species = pimu, dbh > 25)"));
     mFilterEdit->setToolTip(QStringLiteral(
-        "iLand TreeWrapper Expression syntax:\n"
+        "iLand Expression syntax:\n"
         "Use =, <>, and, or (NOT == / &&). Species IDs are unquoted (e.g. species = fasy).\n"
-        "Examples: dbh > 30, in(species, piab, fasy) = true, lri < 0.3"));
+        "Filters living trees, and in Hide mode compatible expressions (e.g. species = pimu, height > 1.5)\n"
+        "also filter saplings and deadwood.\n"
+        "Examples: species = pimu, dbh > 30, in(species, piab, fasy) = true, lri < 0.3"));
     auto *btnApplyFilt = new QPushButton(QStringLiteral("Apply"), grpFilter);
     auto *btnClearFilt = new QPushButton(QStringLiteral("X"), grpFilter);
     btnClearFilt->setMaximumWidth(26);
@@ -1237,10 +1239,20 @@ void Forest3DTabWidget::syncNow(bool keepCamera) {
             QStringLiteral("<span style='color:#b00020;'>Filter error: %1</span>").arg(res.stats.filterError.toHtmlEscaped()));
         mFilterStatusLabel->setVisible(true);
     } else if (!mBuildOptions.treeFilterExpression.trimmed().isEmpty()) {
-        mFilterStatusLabel->setText(
-            QStringLiteral("<span style='color:#1b6e2d;'>Matched %1 / %2 trees</span>")
-                .arg(res.stats.matchedLivingTrees)
-                .arg(res.stats.totalLivingTrees));
+        QString msg;
+        if (res.stats.saplingFilterApplied) {
+            msg = QStringLiteral("<span style='color:#1b6e2d;'>Matched %1 / %2 trees, %3 / %4 sapling cells</span>")
+                      .arg(res.stats.matchedLivingTrees)
+                      .arg(res.stats.totalLivingTrees)
+                      .arg(res.stats.matchedSaplingCells)
+                      .arg(res.stats.totalSaplingCells);
+        } else {
+            msg = QStringLiteral("<span style='color:#1b6e2d;'>Matched %1 / %2 trees%3</span>")
+                      .arg(res.stats.matchedLivingTrees)
+                      .arg(res.stats.totalLivingTrees)
+                      .arg(res.stats.totalSaplingCells > 0 ? QStringLiteral(" (saplings unfiltered)") : QString());
+        }
+        mFilterStatusLabel->setText(msg);
         mFilterStatusLabel->setVisible(true);
     } else {
         mFilterStatusLabel->setVisible(false);
@@ -1387,6 +1399,7 @@ void Forest3DTabWidget::stepIntoForest() {
     ensureTerrainReady();
     if (mViewport->canStepOut()) {
         mViewport->stepOutOfForest();
+        mViewport->setFocus();
         if (mFovSlider) mFovSlider->syncFromGetter();
         return;
     }
@@ -1399,6 +1412,7 @@ void Forest3DTabWidget::stepIntoForest() {
         tz = std::clamp(tz, 0.0f, terrain.worldDepth());
     }
     mViewport->stepIntoForestAt(tx, tz, 1.85f);
+    mViewport->setFocus();
     mHasCameraForModel = true;
     if (mFovSlider) mFovSlider->syncFromGetter();
 }
