@@ -31,6 +31,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -45,6 +46,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -303,7 +305,7 @@ void Forest3DTabWidget::buildScenePanel() {
     auto *flyParamRow = new QHBoxLayout();
     flyParamRow->setSpacing(4);
     mFlyRadiusSpin = new QDoubleSpinBox(grpCam);
-    mFlyRadiusSpin->setRange(15.0, 10000.0);
+    mFlyRadiusSpin->setRange(15.0, 30000.0);
     mFlyRadiusSpin->setValue(300.0);
     mFlyRadiusSpin->setSuffix(QStringLiteral(" m"));
     mFlyRadiusSpin->setDecimals(0);
@@ -1430,7 +1432,7 @@ void Forest3DTabWidget::syncFrom2DViewport() {
     }
     const QPointF c = vr.center();
     const double span = std::max(vr.width(), vr.height());
-    const double dist = std::clamp(span * 0.85, 35.0, 12000.0);
+    const double dist = std::clamp(span * 0.85, 35.0, 35000.0);
     setOrbitIland(c.x(), c.y(), 15.0, dist, 25.0, 42.0, -1.0);
 }
 
@@ -1651,8 +1653,22 @@ void Forest3DTabWidget::onHqStillPng() {
     if (path.isEmpty()) return;
     ensureSyncedForCapture(false);
     const int samples = mHqSamplesCombo->currentData().toInt();
+    QProgressDialog progress(QStringLiteral("Rendering high-quality still..."),
+                             QStringLiteral("Cancel"), 0, samples, window());
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    progress.setValue(0);
     std::string err;
-    if (!mViewport->renderAndSaveHighQualityStill(path.toStdString(), samples, &err)) {
+    const bool ok = mViewport->renderAndSaveHighQualityStill(
+        path.toStdString(), samples, &err,
+        [&progress](int done, int total) {
+            progress.setMaximum(total);
+            progress.setValue(done);
+            QCoreApplication::processEvents();
+            return !progress.wasCanceled();
+        });
+    progress.close();
+    if (!ok && err != "Cancelled") {
         QMessageBox::warning(window(), QStringLiteral("HQ Render Error"), QString::fromStdString(err));
     }
 }

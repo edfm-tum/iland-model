@@ -86,7 +86,7 @@ CameraState makeOrbitCameraState(const float target[3],
     cam.target[0] = target[0];
     cam.target[1] = target[1];
     cam.target[2] = target[2];
-    const float dist = std::clamp(radius, 2.0f, 25000.0f);
+    const float dist = std::clamp(radius, 2.0f, 60000.0f);
     const float yaw = glm::radians(yawDeg);
     const float pitch = glm::radians(std::clamp(pitchDeg, -85.0f, 85.0f));
     const float cp = std::cos(pitch);
@@ -466,7 +466,7 @@ void ForestWidget::setOrbitCamera(const float target[3],
     m_camera.target[0] = target[0];
     m_camera.target[1] = target[1];
     m_camera.target[2] = target[2];
-    m_orbitDist = std::clamp(distance, 2.0f, 25000.0f);
+    m_orbitDist = std::clamp(distance, 2.0f, 60000.0f);
     m_orbitYawDeg = yawDeg;
     m_orbitPitchDeg = std::clamp(pitchDeg, -85.0f, 85.0f);
     if (fovDeg > 0.0f) {
@@ -519,7 +519,7 @@ void ForestWidget::startOrbitAnimation(const float target[3],
     m_animOrbitTarget[0] = target[0];
     m_animOrbitTarget[1] = target[1];
     m_animOrbitTarget[2] = target[2];
-    m_animOrbitRadius = std::clamp(radius, 2.0f, 25000.0f);
+    m_animOrbitRadius = std::clamp(radius, 2.0f, 60000.0f);
     m_animOrbitPitchDeg = std::clamp(pitchDeg, -85.0f, 85.0f);
     m_animOrbitStartYaw = startYawDeg;
     m_animOrbitEndYaw = endYawDeg;
@@ -733,7 +733,8 @@ QImage ForestWidget::renderToImage(int reqW,
 QImage ForestWidget::renderToImage(int reqW,
                                    int reqH,
                                    const HighQualityStillOptions& hqOpts,
-                                   std::string* outError) {
+                                   std::string* outError,
+                                   std::function<bool(int, int)> progressCb) {
     const bool wasActive = m_frameTimer.isActive();
     if (wasActive) m_frameTimer.stop();
 
@@ -749,7 +750,7 @@ QImage ForestWidget::renderToImage(int reqW,
     const float t = static_cast<float>(m_clock.elapsed() * 0.001);
 
     std::vector<uint8_t> topDown;
-    const bool ok = m_renderer.renderHighQualityStill(m_camera, w, h, hqOpts, topDown, t, outError);
+    const bool ok = m_renderer.renderHighQualityStill(m_camera, w, h, hqOpts, topDown, t, outError, std::move(progressCb));
     releaseGlContext(usedOffscreen);
 
     if (wasActive) m_frameTimer.start(16);
@@ -760,12 +761,9 @@ QImage ForestWidget::renderToImage(int reqW,
 }
 
 bool ForestWidget::saveViewportScreenshot(const std::string& pngPath, int w, int h, std::string* outError) {
-    QImage img;
-    if (w <= 0 && h <= 0 && isVisible() && isValid()) {
-        img = grabFramebuffer();
-    } else {
-        img = renderToImage(w, h, false, 1, outError);
-    }
+    // Render cleanly into the dedicated offscreen capture FBO instead of grabFramebuffer(),
+    // avoiding re-entrant paintGL()/frameRendered() while QOpenGLWidget's backing FBO is locked.
+    QImage img = renderToImage(w, h, false, 1, outError);
     if (img.isNull()) {
         if (outError && outError->empty()) *outError = "Failed to capture 3D viewport image";
         return false;
@@ -779,18 +777,22 @@ bool ForestWidget::saveViewportScreenshot(const std::string& pngPath, int w, int
     return true;
 }
 
-bool ForestWidget::renderAndSaveHighQualityStill(const std::string& pngPath, int samples, std::string* outError) {
+bool ForestWidget::renderAndSaveHighQualityStill(const std::string& pngPath,
+                                                 int samples,
+                                                 std::string* outError,
+                                                 std::function<bool(int, int)> progressCb) {
     HighQualityStillOptions opts{};
     opts.samples = samples;
-    return renderAndSaveHighQualityStill(pngPath, 0, 0, opts, outError);
+    return renderAndSaveHighQualityStill(pngPath, 0, 0, opts, outError, std::move(progressCb));
 }
 
 bool ForestWidget::renderAndSaveHighQualityStill(const std::string& pngPath,
                                                  int width,
                                                  int height,
                                                  const HighQualityStillOptions& opts,
-                                                 std::string* outError) {
-    const QImage img = renderToImage(width, height, opts, outError);
+                                                 std::string* outError,
+                                                 std::function<bool(int, int)> progressCb) {
+    const QImage img = renderToImage(width, height, opts, outError, std::move(progressCb));
     if (img.isNull()) return false;
     const QFileInfo fi(QString::fromStdString(pngPath));
     if (!fi.dir().exists()) fi.dir().mkpath(QStringLiteral("."));
@@ -1210,13 +1212,17 @@ bool ForestWidget::raycastTerrainAtPixel(const QPointF& widgetPos, float& outX, 
     const TerrainData& terrain = m_renderer.terrain();
     if (!terrain.isValid() || width() <= 0 || height() <= 0) return false;
 
+    const float ww = terrain.worldWidth();
+    const float wd = terrain.worldDepth();
+    const float effFar = std::max(m_camera.farPlane, std::max(std::hypot(ww, wd) * 3.0f, 80000.0f));
+
     const float aspect = static_cast<float>(width()) / static_cast<float>(std::max(1, height()));
     const glm::vec3 camPos(m_camera.pos[0], m_camera.pos[1], m_camera.pos[2]);
     const glm::vec3 camTgt(m_camera.target[0], m_camera.target[1], m_camera.target[2]);
     const glm::vec3 camUp(m_camera.up[0], m_camera.up[1], m_camera.up[2]);
     const glm::mat4 view = glm::lookAt(camPos, camTgt, camUp);
     const glm::mat4 proj = glm::perspective(glm::radians(m_camera.fovDeg), aspect,
-                                            m_camera.nearPlane, m_camera.farPlane);
+                                            m_camera.nearPlane, effFar);
     const glm::mat4 invVP = glm::inverse(proj * view);
 
     const float ndcX = static_cast<float>((2.0 * widgetPos.x()) / width() - 1.0);
@@ -1228,13 +1234,11 @@ bool ForestWidget::raycastTerrainAtPixel(const QPointF& widgetPos, float& outX, 
     const glm::vec3 pFar  = glm::vec3(pFarH) / pFarH.w;
     const glm::vec3 rayDir = glm::normalize(pFar - pNear);
 
-    const float ww = terrain.worldWidth();
-    const float wd = terrain.worldDepth();
     const glm::vec3 bMin(0.0f, terrain.minElev - 5.0f, 0.0f);
     const glm::vec3 bMax(ww,   terrain.maxElev + 5.0f, wd);
 
     float tEnter = m_camera.nearPlane;
-    float tExit  = m_camera.farPlane;
+    float tExit  = effFar;
     for (int axis = 0; axis < 3; ++axis) {
         if (std::fabs(rayDir[axis]) < 1e-6f) {
             if (camPos[axis] < bMin[axis] || camPos[axis] > bMax[axis]) return false;
@@ -1496,7 +1500,7 @@ void ForestWidget::wheelEvent(QWheelEvent* event) {
     }
     const float steps = event->angleDelta().y() / 120.0f;
     if (m_camMode == CameraMode::Orbit) {
-        m_orbitDist = std::clamp(m_orbitDist * std::pow(0.86f, steps), 4.0f, 12000.0f);
+        m_orbitDist = std::clamp(m_orbitDist * std::pow(0.86f, steps), 4.0f, 45000.0f);
         updateCameraFromOrbit();
         clampCameraAboveTerrain(1.6f);
     } else {

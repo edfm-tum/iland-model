@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@ struct CameraState {
     float up[3]     = {0.0f, 1.0f, 0.0f};
     float fovDeg    = 50.0f;
     float nearPlane = 0.5f;
-    float farPlane  = 25000.0f;
+    float farPlane  = 80000.0f;
 };
 
 struct FrameStats {
@@ -143,7 +144,8 @@ public:
                                 const HighQualityStillOptions& opts,
                                 std::vector<uint8_t>& outRgbaTopDown,
                                 float timeSec = 0.0f,
-                                std::string* outError = nullptr);
+                                std::string* outError = nullptr,
+                                std::function<bool(int, int)> progressCb = nullptr);
 
     bool saveHighQualityStillPng(const CameraState& camera,
                                  int width,
@@ -151,7 +153,8 @@ public:
                                  const HighQualityStillOptions& opts,
                                  const std::string& pngPath,
                                  float timeSec = 0.0f,
-                                 std::string* outError = nullptr);
+                                 std::string* outError = nullptr,
+                                 std::function<bool(int, int)> progressCb = nullptr);
 
     const FrameStats& lastStats() const noexcept;
     const TerrainData& terrain() const noexcept;

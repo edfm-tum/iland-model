@@ -1664,8 +1664,20 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
     const glm::vec3 camRight = glm::normalize(glm::cross(camFwd, camUp));
     const glm::vec3 camOrthoUp = glm::normalize(glm::cross(camRight, camFwd));
 
+    const float ww = terrainData.worldWidth();
+    const float wd = terrainData.worldDepth();
+    const float terrainDiag = std::hypot(ww, wd);
+    const float effectiveFar = std::max(cam.farPlane, std::max(terrainDiag * 3.0f, 80000.0f));
+    float effectiveNear = cam.nearPlane;
+    if (terrainData.isValid()) {
+        const float sx = std::clamp(camPos.x, 0.0f, ww);
+        const float sz = std::clamp(camPos.z, 0.0f, wd);
+        const float agl = std::max(0.0f, camPos.y - terrainData.sampleHeight(sx, sz));
+        effectiveNear = std::max(cam.nearPlane, std::min(agl * 0.015f, 4.0f));
+    }
+
     const glm::mat4 view = glm::lookAt(camPos, camTgt, camUp);
-    glm::mat4 proj = glm::perspective(glm::radians(cam.fovDeg), aspect, cam.nearPlane, cam.farPlane);
+    glm::mat4 proj = glm::perspective(glm::radians(cam.fovDeg), aspect, effectiveNear, effectiveFar);
     if (fp.jitterX != 0.0f || fp.jitterY != 0.0f) {
         proj[2][0] += (2.0f * fp.jitterX) / static_cast<float>(viewportWidth);
         proj[2][1] += (2.0f * fp.jitterY) / static_cast<float>(viewportHeight);
@@ -1682,9 +1694,6 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
     glm::mat4 csmMat[3];
     glm::vec4 csmSplits;
     updateCsmMatrices(cam, sunDir, fp.csmRangeScale, csmMat, csmSplits);
-
-    const float ww = terrainData.worldWidth();
-    const float wd = terrainData.worldDepth();
 
     // Bind persistent SSBOs
     if (protoCount > 0) {
@@ -1717,7 +1726,7 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
     // -------------------------------------------------------------------------
     gl.bindFramebuffer(GL_FRAMEBUFFER, fboHdr);
     glViewport(0, 0, viewportWidth, viewportHeight);
-    const float clearCol[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    const float clearCol[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float clearNrm[4] = {0.5f, 1.0f, 0.5f, 1.0f};
     const float clearDep    = 1.0f;
     gl.clearBufferfv(GL_COLOR, 0, clearCol);
@@ -1853,6 +1862,7 @@ void ForestRenderer::Impl::renderFrameInternal(const CameraState& cam,
             const float projScaleY = static_cast<float>(viewportHeight) /
                                      (2.0f * std::tan(glm::radians(cam.fovDeg) * 0.5f));
             gl.uniform1f(gl.getUniformLocation(progCullCount, "uProjScaleY"), projScaleY);
+            gl.uniform1f(gl.getUniformLocation(progCullCount, "uMaxTreeDist"), effectiveFar);
             bindScatterUniforms(progCullCount, camPos);
             gl.dispatchCompute(cullGroups, 1, 1);
             gl.memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
@@ -2195,6 +2205,9 @@ void ForestRenderer::renderFrame(const CameraState& cam,
         auto& gl = m_impl->gl;
         gl.useProgram(0);
         gl.bindVertexArray(0);
+        gl.bindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+        gl.bindBuffer(GL_ARRAY_BUFFER, 0);
+        gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         gl.activeTexture(GL_TEXTURE0);
         gl.bindSampler(0, 0);
     }
@@ -2271,7 +2284,8 @@ bool ForestRenderer::renderHighQualityStill(const CameraState& cam,
                                             const HighQualityStillOptions& opts,
                                             std::vector<uint8_t>& outRgbaTopDown,
                                             float timeSec,
-                                            std::string* outError) {
+                                            std::string* outError,
+                                            std::function<bool(int, int)> progressCb) {
     if (!m_impl->gl.loaded) {
         if (outError) *outError = "ForestRenderer not initialized";
         return false;
@@ -2311,10 +2325,14 @@ bool ForestRenderer::renderHighQualityStill(const CameraState& cam,
         glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
     };
 
-    // Upgrade CSM resolution temporarily for crisp contact & ridge shadows
+    // Upgrade CSM resolution temporarily for crisp contact & ridge shadows.
+    // On very large landscapes (>400k static trees), cap LOD multiplier to avoid GPU TDR hangs.
     const int targetCsm = std::clamp(opts.shadowMapSize, 1024, 4096);
     m_impl->ensureCsmTarget(targetCsm);
-    m_impl->settings.lod_bias = std::max(0.25f, savedLodBias * std::max(1.0f, opts.lodBiasMultiplier));
+    const float effectiveLodMult = (m_impl->staticInstanceCount > 400000u)
+        ? std::min(opts.lodBiasMultiplier, 1.8f)
+        : opts.lodBiasMultiplier;
+    m_impl->settings.lod_bias = std::max(0.25f, savedLodBias * std::max(1.0f, effectiveLodMult));
 
     // Allocate float32 linear HDR accumulation FBO + RGBA8 output FBO
     GLuint fboAccum = 0, texAccum = 0;
@@ -2355,6 +2373,7 @@ bool ForestRenderer::renderHighQualityStill(const CameraState& cam,
     const float azScale = 1.0f / std::max(std::cos(elRad), 0.25f);
     constexpr float kGoldenAngle = 2.39996323f;
 
+    bool cancelled = false;
     for (int s = 0; s < samples; ++s) {
         FrameParams fp{};
         if (samples > 1) {
@@ -2370,6 +2389,25 @@ bool ForestRenderer::renderHighQualityStill(const CameraState& cam,
         fp.minTerrainPatchSize = 32.0f;
         fp.outputLinearHdr = true;
         m_impl->renderFrameInternal(cam, width, height, timeSec, fboAccum, false, fp);
+        // Flush per sample so slow alpine frames never trigger GPU TDR hangcheck resets.
+        glFinish();
+        if (progressCb && !progressCb(s + 1, samples)) {
+            cancelled = true;
+            break;
+        }
+    }
+
+    if (cancelled) {
+        gl.deleteFramebuffers(1, &fboAccum);
+        gl.deleteFramebuffers(1, &fboOut);
+        glDeleteTextures(1, &texAccum);
+        glDeleteTextures(1, &texOut);
+        m_impl->settings.lod_bias = savedLodBias;
+        m_impl->forceLod = savedForceLod;
+        m_impl->ensureCsmTarget(savedCsmSize);
+        restoreGlState();
+        if (outError) *outError = "Cancelled";
+        return false;
     }
 
     // Tone-map accumulated linear HDR buffer into RGBA8
@@ -2422,9 +2460,10 @@ bool ForestRenderer::saveHighQualityStillPng(const CameraState& cam,
                                              const HighQualityStillOptions& opts,
                                              const std::string& pngPath,
                                              float timeSec,
-                                             std::string* outError) {
+                                             std::string* outError,
+                                             std::function<bool(int, int)> progressCb) {
     std::vector<uint8_t> rgba;
-    if (!renderHighQualityStill(cam, width, height, opts, rgba, timeSec, outError)) {
+    if (!renderHighQualityStill(cam, width, height, opts, rgba, timeSec, outError, std::move(progressCb))) {
         return false;
     }
     QImage img(rgba.data(), width, height, width * 4, QImage::Format_RGBA8888);

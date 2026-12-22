@@ -357,7 +357,7 @@ bool Forest3DBridge::computeDefaultCameras(Model *model,
     mCoordMapping.ilandToForest3d(cxIland, cyIland, 0.0, cx, cy, cz);
     const float groundH = mCachedTerrain.sampleHeight(cx, cz);
     const float diag = static_cast<float>(std::hypot(model->extent().width(), model->extent().height()));
-    const float overviewDist = std::clamp(diag * 0.72f, 120.0f, 5000.0f);
+    const float overviewDist = std::clamp(diag * 0.72f, 120.0f, 15000.0f);
 
     outOverview = forest3d::CameraKeyframe{};
     outOverview.pos[0] = cx + overviewDist * 0.50f;

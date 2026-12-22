@@ -1096,6 +1096,7 @@ uniform float uSeasonDay;
 uniform ivec2 uHiZSize;
 uniform int   uHiZMipCount;
 uniform float uProjScaleY;
+uniform float uMaxTreeDist;
 
 uint findTile(uint idx) {
     uint lo = 0u;
@@ -1216,6 +1217,8 @@ void main() {
     vec4 lodDist = proto.lodDistances * max(uLodBias, 0.25);
     if (cat == CAT_SAPLING) {
         lodDist.w = max(lodDist.w, mix(340.0, 560.0, clamp(hM / 3.5, 0.0, 1.0)) * max(uLodBias, 0.5));
+    } else if (((proto.meta.y >> 16u) & PROTO_SHALLOW_CULL) == 0u && proto.lodDistances.w >= 10000.0) {
+        lodDist.w = max(lodDist.w, uMaxTreeDist);
     }
     if (uForceLod < 0 && dist > lodDist.w + sphR) return;
 
@@ -2360,7 +2363,7 @@ vec3 reconstructViewPos(vec2 uv, float depth) {
 
 void main() {
     float depth = texture(uDepthTex, vUV).r;
-    if (depth >= 0.99999) {
+    if (depth >= 0.9999995) {
         outAO = 1.0;
         return;
     }
@@ -2477,17 +2480,18 @@ vec3 linearToSrgb(vec3 c) {
 }
 
 void main() {
+    vec4 hdr = texture(uHdrTex, vUV);
     float depth = texture(uDepthTex, vUV).r;
     vec4 ndc = vec4(vUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 wp4 = uInvViewProj * ndc;
     vec3 wp = wp4.xyz / max(wp4.w, 1e-6);
 
     vec3 color;
-    if (depth >= 0.99999) {
+    if (hdr.a < 0.5) {
         vec3 rayDir = normalize(wp - uCamPos);
         color = evalSkyRadiance(rayDir, uSunDir, uSkyTurbidity);
     } else {
-        color = texture(uHdrTex, vUV).rgb;
+        color = hdr.rgb;
         if (uSsaoEnabled != 0) {
             float ao = texture(uAoTex, vUV).r;
             color *= mix(1.0, ao, clamp(uSsaoStrength, 0.0, 1.0));
