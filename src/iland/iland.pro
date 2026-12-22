@@ -29,6 +29,40 @@ win32 {
 # This is the UI version of iLand!
 DEFINES += ILAND_GUI
 
+# Optional libforest3d real-time 3D viewer (Linux & Windows; omitted on macOS due to OpenGL 4.1 cap)
+# Can be explicitly disabled with `CONFIG+=no_forest3d` or `FOREST3D_DIR=none`.
+!macx:!no_forest3d {
+    isEmpty(FOREST3D_DIR) {
+        FOREST3D_ENV = $$(FOREST3D_DIR)
+        !isEmpty(FOREST3D_ENV): FOREST3D_DIR = $$FOREST3D_ENV
+    }
+    FOREST3D_PRI =
+    !equals(FOREST3D_DIR, none):!equals(FOREST3D_DIR, 0) {
+        !isEmpty(FOREST3D_DIR):exists($$FOREST3D_DIR/forest3d.pri) {
+            FOREST3D_PRI = $$FOREST3D_DIR/forest3d.pri
+        } else:isEmpty(FOREST3D_DIR):exists($$PWD/../3rdparty/forest3d/forest3d.pri) {
+            FOREST3D_PRI = $$PWD/../3rdparty/forest3d/forest3d.pri
+        } else:isEmpty(FOREST3D_DIR):exists($$PWD/../../../forest3d/forest3d.pri) {
+            FOREST3D_PRI = $$PWD/../../../forest3d/forest3d.pri
+        }
+    }
+    !isEmpty(FOREST3D_PRI) {
+        message("iLand GUI: enabling 3D View via $$FOREST3D_PRI")
+        include($$FOREST3D_PRI)
+        DEFINES += ILAND_FOREST3D
+        SOURCES += \
+            ui/forest3dbridge.cpp \
+            ui/forest3dsettingsdialog.cpp \
+            ui/forest3dtab.cpp \
+            ui/scriptview3d.cpp
+        HEADERS += \
+            ui/forest3dbridge.h \
+            ui/forest3dsettingsdialog.h \
+            ui/forest3dtab.h \
+            ui/scriptview3d.h
+    }
+}
+
 SOURCES += \
     main.cpp \
     mainwindow.cpp \
@@ -112,4 +146,5 @@ DISTFILES += \
     ../apidoc/iLand/csvfie_doc.js \
     ../apidoc/iLand/tree_doc.js \
     ../apidoc/iLand/treeexpr_doc.js \
+    ../apidoc/iLand/view3d_doc.js \
     res/iland.desktop

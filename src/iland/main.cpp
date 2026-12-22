@@ -20,6 +20,11 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QSettings>
+#ifdef ILAND_FOREST3D
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#endif
 #include "mainwindow.h"
 
 #include <locale.h>
@@ -33,9 +38,18 @@ int main(int argc, char *argv[])
 //                "Type: %{type}\nProduct Name: %{appname}\nFile: %{file}\nLine: %{line}\nMethod: %{function}\nThreadID: %{threadid}\nThreadPtr: %{qthreadptr}\nMessage: %{message}");
 //    #endif
 
+#ifdef ILAND_FOREST3D
+    // Ensure Qt Quick (mRuler QQuickWidget) shares OpenGL with QOpenGLWidget (ForestWidget),
+    // preventing D3D11/OpenGL graphics API conflicts on Windows.
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+#endif
     QGuiApplication::setDesktopFileName("iland");
     QApplication a(argc, argv);
     a.setWindowIcon(QIcon(":/iLand512.png"));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QCoreApplication::setOrganizationName(QStringLiteral("iLand"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("iland-model.org"));
+    QCoreApplication::setApplicationName(QStringLiteral("iLand"));
     setlocale(LC_ALL,"C");
     MainWindow w;
     w.show();

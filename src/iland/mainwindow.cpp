@@ -37,6 +37,10 @@
 #include "ui/linkxmlqt.h"
 #include "ui/dialogfunctionplotter.h"
 #include "ui/resultvisualizer.h"
+#ifdef ILAND_FOREST3D
+#include "ui/forest3dtab.h"
+#include "ui/scriptview3d.h"
+#endif
 
 #include "model.h"
 #include "resourceunit.h"
@@ -306,29 +310,74 @@ MainWindow::MainWindow(QWidget *parent)
     mDockOutputOptions->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     mDockOutputOptions->setWidget(mResultVisualizer->optionsPanel());
 
+#ifdef ILAND_FOREST3D
+    // 3D View tab & linked left/right docks
+    mForest3DTab = new Forest3DTabWidget(this);
+    mTab3DIndex = ui->mainTabWidget->addTab(mForest3DTab, QStringLiteral("3D View"));
+    mForest3DTab->set2DViewportProvider([this]() { return vp.viewRect(); });
+    mForest3DTab->setTabActivator([this]() {
+        if (mTab3DIndex >= 0)
+            ui->mainTabWidget->setCurrentIndex(mTab3DIndex);
+    });
+    ScriptView3D::setTabWidget(mForest3DTab);
+
+    mDock3DScene = new QDockWidget(QStringLiteral("3D Scene & Layers"), this);
+    mDock3DScene->setObjectName(QStringLiteral("dock3DScene"));
+    mDock3DScene->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    mDock3DScene->setWidget(mForest3DTab->scenePanel());
+
+    mDock3DAppearance = new QDockWidget(QStringLiteral("3D Appearance & Settings"), this);
+    mDock3DAppearance->setObjectName(QStringLiteral("dock3DAppearance"));
+    mDock3DAppearance->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    mDock3DAppearance->setWidget(mForest3DTab->appearancePanel());
+#endif
+
     // dock windows
     ui->menuView->addAction( ui->dockLegend->toggleViewAction() );
     ui->menuView->addAction( mDockOutputLegend->toggleViewAction() );
+#ifdef ILAND_FOREST3D
+    ui->menuView->addAction( mDock3DScene->toggleViewAction() );
+#endif
     ui->menuView->addAction( ui->dockLogviewer->toggleViewAction() );
     ui->menuView->addAction( ui->dockVisualization->toggleViewAction() );
     ui->menuView->addAction( mDockOutputOptions->toggleViewAction() );
+#ifdef ILAND_FOREST3D
+    ui->menuView->addAction( mDock3DAppearance->toggleViewAction() );
+#endif
     ui->menuView->addAction( ui->dockModelDrill->toggleViewAction() );
     ui->menuView->addAction( ui->dockJavascriptEditor->toggleViewAction() );
     ui->menuView->addAction( ui->dockJavascriptWorkspace->toggleViewAction() );
     ui->menuView->addAction( ui->dockTreeExpression->toggleViewAction() );
+#ifdef ILAND_FOREST3D
+    ui->menuView->addSeparator();
+    QAction *action3DSetup = ui->menuView->addAction(QStringLiteral("3D Setup..."));
+    connect(action3DSetup, &QAction::triggered, mForest3DTab, &Forest3DTabWidget::openSettingsDialog);
+#endif
 
     ui->dockLogviewer->installEventFilter(this); // for dynamic resize
     // position of dock widgets
     addDockWidget(Qt::DockWidgetArea::LeftDockWidgetArea, mDockOutputLegend);
+#ifdef ILAND_FOREST3D
+    addDockWidget(Qt::DockWidgetArea::LeftDockWidgetArea, mDock3DScene);
+#endif
     addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, ui->dockJavascriptWorkspace);
     addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, mDockOutputOptions);
+#ifdef ILAND_FOREST3D
+    addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, mDock3DAppearance);
+#endif
     addDockWidget(Qt::DockWidgetArea::RightDockWidgetArea, ui->dockTreeExpression);
     ui->dockTreeExpression->setVisible(false);
     // put some of the docks into tabs
     tabifyDockWidget(ui->dockJavascriptEditor, ui->dockLegend);
     tabifyDockWidget(ui->dockLegend, mDockOutputLegend);
+#ifdef ILAND_FOREST3D
+    tabifyDockWidget(mDockOutputLegend, mDock3DScene);
+#endif
     tabifyDockWidget(ui->dockJavascriptWorkspace, ui->dockVisualization);
     tabifyDockWidget(ui->dockVisualization, mDockOutputOptions);
+#ifdef ILAND_FOREST3D
+    tabifyDockWidget(mDockOutputOptions, mDock3DAppearance);
+#endif
 
 
     resizeDocks({ui->dockLogviewer}, {100}, Qt::Vertical);
@@ -348,6 +397,10 @@ MainWindow::MainWindow(QWidget *parent)
 
     // create global scripting context
     GlobalSettings::instance()->resetScriptEngine();
+#ifdef ILAND_FOREST3D
+    if (GlobalSettings::instance()->scriptEngine())
+        ScriptView3D::addToScriptEngine(*GlobalSettings::instance()->scriptEngine());
+#endif
 
     // load xml file: use either a command-line argument (if present), or load the content of a small text file....
     QString argText = QApplication::arguments().last();
@@ -395,6 +448,15 @@ MainWindow::MainWindow(QWidget *parent)
             tabifyDockWidget(ui->dockVisualization, mDockOutputOptions);
             dockSettings.setValue(QStringLiteral("MainWindow/outputVizDocksV1"), true);
         }
+#ifdef ILAND_FOREST3D
+        if (!dockSettings.value(QStringLiteral("MainWindow/view3dDocksV1"), false).toBool()) {
+            addDockWidget(Qt::LeftDockWidgetArea, mDock3DScene);
+            tabifyDockWidget(ui->dockLegend, mDock3DScene);
+            addDockWidget(Qt::RightDockWidgetArea, mDock3DAppearance);
+            tabifyDockWidget(ui->dockVisualization, mDock3DAppearance);
+            dockSettings.setValue(QStringLiteral("MainWindow/view3dDocksV1"), true);
+        }
+#endif
     }
     syncDocksForMainTab(ui->mainTabWidget->currentIndex());
     checkModelState();
@@ -479,6 +541,10 @@ MainWindow::MainWindow(QWidget *parent)
 
     if (mResultVisualizer)
         mResultVisualizer->setProjectXmlPath(ui->initFileName->text());
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->setProjectXmlPath(ui->initFileName->text());
+#endif
 
     connect(&mStatusTimer, &QTimer::timeout, this, &MainWindow::updateLabel);
     mWaitCursorSet = false;
@@ -491,24 +557,46 @@ MainWindow::MainWindow(QWidget *parent)
         mLinkxqt->setXmlPath(ui->initFileName->text());
         if (mResultVisualizer)
             mResultVisualizer->setProjectXmlPath(ui->initFileName->text());
+#ifdef ILAND_FOREST3D
+        if (mForest3DTab)
+            mForest3DTab->setProjectXmlPath(ui->initFileName->text());
+#endif
     });
 
 }
 
 void MainWindow::syncDocksForMainTab(int tabIndex)
 {
-    if (tabIndex == 1) {
-        if (mActiveDockTabMode == 0) {
-            mSavedLandscapeLegendVisible = ui->dockLegend->isVisible();
-            mSavedLandscapeVisVisible = ui->dockVisualization->isVisible();
-            mSavedDrillVisible = ui->dockModelDrill->isVisible();
-            mSavedTreeExprVisible = ui->dockTreeExpression->isVisible();
-        }
+    int targetMode = 0;
+    if (tabIndex == 1)
+        targetMode = 1;
+#ifdef ILAND_FOREST3D
+    else if (mTab3DIndex >= 0 && tabIndex == mTab3DIndex)
+        targetMode = 2;
+#endif
+
+    if (mActiveDockTabMode == 0 && targetMode != 0) {
+        mSavedLandscapeLegendVisible = ui->dockLegend->isVisible();
+        mSavedLandscapeVisVisible = ui->dockVisualization->isVisible();
+        mSavedDrillVisible = ui->dockModelDrill->isVisible();
+        mSavedTreeExprVisible = ui->dockTreeExpression->isVisible();
+    }
+
+#ifdef ILAND_FOREST3D
+    if (mActiveDockTabMode == 2 && targetMode != 2 && mForest3DTab)
+        mForest3DTab->onTabDeactivated();
+#endif
+
+    if (targetMode == 1) {
         mActiveDockTabMode = 1;
         ui->dockLegend->hide();
         ui->dockVisualization->hide();
         ui->dockModelDrill->hide();
         ui->dockTreeExpression->hide();
+#ifdef ILAND_FOREST3D
+        if (mDock3DScene) mDock3DScene->hide();
+        if (mDock3DAppearance) mDock3DAppearance->hide();
+#endif
         if (mDockOutputLegend) {
             mDockOutputLegend->show();
             mDockOutputLegend->raise();
@@ -519,12 +607,36 @@ void MainWindow::syncDocksForMainTab(int tabIndex)
         }
         if (mResultVisualizer)
             mResultVisualizer->onTabActivated();
+#ifdef ILAND_FOREST3D
+    } else if (targetMode == 2) {
+        mActiveDockTabMode = 2;
+        ui->dockLegend->hide();
+        ui->dockVisualization->hide();
+        ui->dockModelDrill->hide();
+        ui->dockTreeExpression->hide();
+        if (mDockOutputLegend) mDockOutputLegend->hide();
+        if (mDockOutputOptions) mDockOutputOptions->hide();
+        if (mDock3DScene) {
+            mDock3DScene->show();
+            mDock3DScene->raise();
+        }
+        if (mDock3DAppearance) {
+            mDock3DAppearance->show();
+            mDock3DAppearance->raise();
+        }
+        if (mForest3DTab)
+            mForest3DTab->onTabActivated();
+#endif
     } else {
         if (mDockOutputLegend)
             mDockOutputLegend->hide();
         if (mDockOutputOptions)
             mDockOutputOptions->hide();
-        if (mActiveDockTabMode == 1) {
+#ifdef ILAND_FOREST3D
+        if (mDock3DScene) mDock3DScene->hide();
+        if (mDock3DAppearance) mDock3DAppearance->hide();
+#endif
+        if (mActiveDockTabMode == 1 || mActiveDockTabMode == 2) {
             ui->dockLegend->setVisible(mSavedLandscapeLegendVisible);
             if (mSavedLandscapeLegendVisible)
                 ui->dockLegend->raise();
@@ -545,6 +657,9 @@ void MainWindow::syncDocksForMainTab(int tabIndex)
 
 MainWindow::~MainWindow()
 {
+#ifdef ILAND_FOREST3D
+    ScriptView3D::setTabWidget(nullptr);
+#endif
     dumpMessages();
     qInstallMessageHandler(nullptr);
     mLogSpace = nullptr;
@@ -2381,6 +2496,10 @@ void MainWindow::yearSimulated(int year)
         repaint();
     if (mResultVisualizer)
         mResultVisualizer->onYearSimulated(year);
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->onYearSimulated(year);
+#endif
 }
 
 void MainWindow::modelFinished(QString errorMessage)
@@ -2421,6 +2540,10 @@ void MainWindow::setupModel()
     if (!mRemoteControl.setFileName(ui->initFileName->text())) {
         return; // not loaded
     }
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->prepareForModelCreation(ui->initFileName->text());
+#endif
     //GlobalSettings::instance()->loadProjectFile(ui->initFileName->text());
     labelMessage("Creating model...");
 
@@ -2475,6 +2598,10 @@ void MainWindow::setupModel()
     checkModelState();
     if (mResultVisualizer)
         mResultVisualizer->onModelCreated(ui->initFileName->text());
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->onModelCreated(ui->initFileName->text());
+#endif
 
 }
 
@@ -2523,6 +2650,10 @@ void MainWindow::on_actionModelDestroy_triggered()
     mPaintNext.what = PaintObject::PaintNothing;
     if (mResultVisualizer)
         mResultVisualizer->onModelDestroyed();
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->onModelDestroyed();
+#endif
     mRemoteControl.destroy();
     mRegenerationGrid.clear();
     checkModelState();
@@ -2562,6 +2693,10 @@ void MainWindow::on_actionRun_one_year_triggered()
         ui->PaintWidget->update();
     if (mResultVisualizer)
         mResultVisualizer->onYearSimulated(mRemoteControl.currentYear());
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->onYearSimulated(mRemoteControl.currentYear());
+#endif
     checkModelState();
 }
 
@@ -2572,6 +2707,10 @@ void MainWindow::on_actionReload_triggered()
     mPaintNext.what = PaintObject::PaintNothing;
     if (mResultVisualizer)
         mResultVisualizer->onModelDestroyed();
+#ifdef ILAND_FOREST3D
+    if (mForest3DTab)
+        mForest3DTab->onModelDestroyed();
+#endif
     mRemoteControl.destroy();
     mRegenerationGrid.clear();
     setupModel();
@@ -2754,6 +2893,20 @@ void MainWindow::on_actionImageToClipboard_triggered()
         }
         return;
     }
+#ifdef ILAND_FOREST3D
+    if (mTab3DIndex >= 0 && ui->mainTabWidget->currentIndex() == mTab3DIndex && mForest3DTab) {
+        QImage img3d = mForest3DTab->grabCurrentImage();
+        if (!img3d.isNull()) {
+            QString pth = GlobalSettings::instance()->path("screenshot.png", "temp");
+            if (!QFileInfo(pth).dir().exists())
+                pth = GlobalSettings::instance()->path("screenshot.png");
+            img3d.save(pth);
+            qDebug() << "copied 3D view image to clipboard. Saved the image also to: " << pth;
+            QApplication::clipboard()->setImage(img3d);
+        }
+        return;
+    }
+#endif
     //QClipboard *clipboard = QApplication::clipboard();
     QImage my_img = screenshot();
     // my_img.convertToFormat(QImage::Format_RGB32);
@@ -3008,7 +3161,7 @@ void MainWindow::on_actionDebug_triggered()
 
 void MainWindow::writeSettings()
 {
-    if (mActiveDockTabMode == 1)
+    if (mActiveDockTabMode != 0)
         syncDocksForMainTab(0);
     QSettings settings;
     settings.beginGroup("MainWindow");

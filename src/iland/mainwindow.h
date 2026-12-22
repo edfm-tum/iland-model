@@ -46,6 +46,9 @@ class MapGrid;
 class LayeredGridBase;
 class Colors;
 class ResultVisualizerWidget;
+#ifdef ILAND_FOREST3D
+class Forest3DTabWidget;
+#endif
 
 struct metadata {
     QStringList elements;
@@ -136,6 +139,12 @@ private:
     ResultVisualizerWidget *mResultVisualizer;
     QDockWidget *mDockOutputLegend = nullptr;
     QDockWidget *mDockOutputOptions = nullptr;
+#ifdef ILAND_FOREST3D
+    Forest3DTabWidget *mForest3DTab = nullptr;
+    QDockWidget *mDock3DScene = nullptr;
+    QDockWidget *mDock3DAppearance = nullptr;
+    int mTab3DIndex = -1;
+#endif
     int mActiveDockTabMode = -1;
     bool mSavedLandscapeLegendVisible = true;
     bool mSavedLandscapeVisVisible = true;

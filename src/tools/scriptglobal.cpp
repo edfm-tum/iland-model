@@ -64,6 +64,9 @@
 #include "ui_mainwindow.h"
 #include "colors.h"
 #endif
+#ifdef ILAND_FOREST3D
+#include "ui/scriptview3d.h"
+#endif
 
 class ResourceUnit;
 
@@ -265,6 +268,9 @@ int ScriptGlobal::addSingleTrees(const int resourceIndex, QString content)
 
     int cnt = loader.loadSingleTreeList(lines, ru, -1, "called_from_script");
     qDebug() << "script: addSingleTrees:" << cnt <<"trees loaded.";
+#ifdef ILAND_FOREST3D
+    if (cnt > 0) ScriptView3D::markSceneDirty();
+#endif
     return cnt;
 }
 
@@ -277,14 +283,22 @@ int ScriptGlobal::addTrees(const int resourceIndex, QString content)
         return -1;
     }
     QStringList lines = content.split("\n", Qt::SkipEmptyParts);
-    return loader.loadDistributionList(lines, ru, 0, "called_from_script");
+    int cnt = loader.loadDistributionList(lines, ru, 0, "called_from_script");
+#ifdef ILAND_FOREST3D
+    if (cnt > 0) ScriptView3D::markSceneDirty();
+#endif
+    return cnt;
 }
 
 int ScriptGlobal::addTreesOnMap(const int standID, QString content)
 {
     StandLoader loader(mModel);
     QStringList lines = content.split("\n", Qt::SkipEmptyParts);
-    return loader.loadDistributionList(lines, nullptr, standID, "called_from_script");
+    int cnt = loader.loadDistributionList(lines, nullptr, standID, "called_from_script");
+#ifdef ILAND_FOREST3D
+    if (cnt > 0) ScriptView3D::markSceneDirty();
+#endif
+    return cnt;
 }
 
 /*
@@ -953,7 +967,11 @@ int ScriptGlobal::addSaplingsOnMap(MapGridWrapper *map, const int mapID, QString
     StandLoader loader(mModel);
     try {
         loader.setMap(map->map());
-        return loader.loadSaplings(csv_file, mapID, "called from script");
+        int cnt = loader.loadSaplings(csv_file, mapID, "called from script");
+#ifdef ILAND_FOREST3D
+        if (cnt > 0) ScriptView3D::markSceneDirty();
+#endif
+        return cnt;
     } catch (const IException &e) {
         throwError(e.message());
     }
@@ -974,7 +992,11 @@ int ScriptGlobal::addSaplings(int standId, double x, double y, double width, dou
 
     }
     if (GlobalSettings::instance()->model()->saplings()) {
-        return GlobalSettings::instance()->model()->saplings()->addSaplings(remove_rect, species, treeheight, age);
+        int cnt = GlobalSettings::instance()->model()->saplings()->addSaplings(remove_rect, species, treeheight, age);
+#ifdef ILAND_FOREST3D
+        if (cnt > 0) ScriptView3D::markSceneDirty();
+#endif
+        return cnt;
     }
     return -1;
 
@@ -994,6 +1016,9 @@ void ScriptGlobal::removeSaplings(int standId, double x, double y, double width,
     }
     if (GlobalSettings::instance()->model()->saplings()) {
         GlobalSettings::instance()->model()->saplings()->clearSaplings(remove_rect, Saplings::ClearToSoil, true);
+#ifdef ILAND_FOREST3D
+        ScriptView3D::markSceneDirty();
+#endif
     }
 }
 
@@ -1032,7 +1057,11 @@ bool ScriptGlobal::loadModelSnapshot(QString file_name)
     try {
         Snapshot shot;
         QString input_db = GlobalSettings::instance()->path(file_name);
-        return shot.loadSnapshot(input_db);
+        bool ok = shot.loadSnapshot(input_db);
+#ifdef ILAND_FOREST3D
+        if (ok) ScriptView3D::markSceneDirty();
+#endif
+        return ok;
     } catch (const IException &e) {
         throwError(e.message());
     }
@@ -1060,7 +1089,11 @@ bool ScriptGlobal::loadStandSnapshot(int stand_id, QString file_name)
     const MapGrid *map_grid = GlobalSettings::instance()->model()->standGrid();
     if (!map_grid)
         return false;
-    return shot.loadStandSnapshot(stand_id, map_grid, GlobalSettings::instance()->path(file_name));
+    bool ok = shot.loadStandSnapshot(stand_id, map_grid, GlobalSettings::instance()->path(file_name));
+#ifdef ILAND_FOREST3D
+    if (ok) ScriptView3D::markSceneDirty();
+#endif
+    return ok;
     } catch (const IException &e) {
         throwError(e.message());
     }
@@ -1452,6 +1485,37 @@ void ScriptGlobal::setupGlobalScripting()
     ABE::FMSaplingList::addToScriptEngine(engine);
     ABE::FMTreeList::addToScriptEngine(engine);
     ABE::FMDeadTreeList::addToScriptEngine(engine);
+
+#ifdef ILAND_FOREST3D
+    ScriptView3D::addToScriptEngine(*engine);
+#else
+    // Safe no-op View3D stub for headless ilandc and builds without libforest3d
+    engine->evaluate(QStringLiteral(
+        "var View3D = {"
+        "  available: false,"
+        "  camera: {},"
+        "  options: {},"
+        "  sync: function() {},"
+        "  activate: function() {},"
+        "  setCamera: function() {},"
+        "  setCameraAGL: function() {},"
+        "  setOrbit: function() {},"
+        "  lookAtStand: function() { return false; },"
+        "  lookAtExtent: function() {},"
+        "  syncFrom2D: function() {},"
+        "  setOptions: function() {},"
+        "  setSpeciesMapping: function() { return false; },"
+        "  clearSpeciesMappings: function() {},"
+        "  screenshot: function() { return false; },"
+        "  renderStill: function() { return false; },"
+        "  flyAround: function() { return false; },"
+        "  flyPath: function() { return false; },"
+        "  stopAnimation: function() {},"
+        "  startVideo: function() { return false; },"
+        "  captureVideoFrame: function() { return false; },"
+        "  stopVideo: function() { return false; }"
+        "};"));
+#endif
 
 }
 
