@@ -302,6 +302,7 @@ void Model::setupSpace()
 
         int ru_index = 0;
         int ru_skipped = 0;
+        QString alignment_mismatch;
         for (p=mRUmap.begin(); p!=mRUmap.end(); ++p) {
             QRectF r = mRUmap.cellRect(mRUmap.indexOf(p));
             if (!has_stand_grid || *p!=nullptr) {
@@ -326,16 +327,8 @@ void Model::setupSpace()
                 } else {
                     // resource unit grid is null
                     if (*p != 0) {
-                        QString err_msg = QString("Setup of landscape: The resource unit " \
-                                                  "with center point (%1/%2) is null (according to environment grid), " \
-                                                  "but the stand grid seems to have valid stands there.\n" \
-                                                  "This can happen when grids for environment, stands and the world origin do not align. " \
-                                                  "Recommendation: env/stand grid should have the same origin, offset from environment grid to location.X and location.Y should be multiples of 100m, and every pixel on the stand grid needs to be within a valid resource unit. \n" \
-                                                  "Check the log file, and https://discord.com/channels/1149281788204691497/1498657149713121280").
-                                          arg(r.center().x()).arg(r.center().y());
-                        //throw IException(err_msg);
-                        qWarning() << err_msg;
-                        Helper::msg(err_msg);
+                        alignment_mismatch.append(QString("(%1/%2), ").arg(r.center().x()).arg(r.center().y()) );
+                        *p = nullptr;
                     }
                     ru_skipped++;
 
@@ -345,6 +338,19 @@ void Model::setupSpace()
                 ru_skipped++;
             }
         }
+        if (!alignment_mismatch.isEmpty()) {
+            QString err_msg = QString("Setup of landscape: The resource units: %1 " \
+                                      "\n are null (according to environment grid), " \
+                                      "but the stand grid seems to have valid stands there.\n" \
+                                      "This can happen when grids for environment, stands and the world origin do not align. " \
+                                      "Recommendation: env/stand grid should have the same origin, offset from environment grid to location.X and location.Y should be multiples of 100m, and every pixel on the stand grid needs to be within a valid resource unit. \n" \
+                                      "Check the log file, and https://discord.com/channels/1149281788204691497/1498657149713121280").
+                              arg(alignment_mismatch);
+            //throw IException(err_msg);
+            qWarning() << err_msg;
+            Helper::msg(err_msg);
+        }
+
         qDebug() << "Created" << ru_index << "resource units (" << ru_skipped << " resource units skipped).";
         if (mEnvironment) {
             // retrieve species sets and climates (that were really used)
