@@ -24,7 +24,7 @@ iLand uses the cross platform C++ toolkit [Qt](http://qt-project.org). Qt is ava
 ## Database
 
 
-iLand uses the SQLite (<http://www.sqlite.org/>) database. This is a leight-weight open source database that requires no installation, is cross platform and has the reputation to be very fast.
+iLand uses the [SQLite](http://www.sqlite.org/) database (see [File Formats](file_formats.qmd#sqlite-databases) for usage examples in R, Python, and the CLI). This is a leight-weight open source database that requires no installation, is cross platform and has the reputation to be very fast.
 SQLite stores the all tables of a database within one single file. This approach could get quite handy for the storage of model outputs.
 
 

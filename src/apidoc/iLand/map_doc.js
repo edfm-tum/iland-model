@@ -1,8 +1,8 @@
 /**
-The `Map` object encapsulates a "GIS" grid. Grids can be read from ESRI ASCII raster files, and are
+The `Map` object encapsulates a "GIS" grid. Grids can be read from GeoTIFF (`.tif`/`.tiff`) or ESRI ASCII raster files, and are
 automatically mapped to a 10x10m grid (the resolution and extent of the height grid).
 Internally, a "spatial index" is created allowing for fast access to trees that lie on specific pixels.
-See also the wiki page [landscape setup](https://iland-model.org/landscape+setup).
+See also the wiki pages [landscape setup](https://iland-model.org/landscape+setup) and [File Formats](https://iland-model.org/file_formats#raster-files).
 The loaded map can be used, e.g., to specifically apply management on specific areas.
 
 
@@ -18,8 +18,8 @@ Example
     {
       var path = Globals.defaultDirectory("script"); // get project script folder; see also the "currentDir" property of "Globals". defaultDirectory() adds already a slash
       var stand_map = new Map();
-      stand_map.load(path + "test.txt");
-      // now load all trees on pixels with value '2020' in the "test.txt" grid
+      stand_map.load(path + "test.tif");
+      // now load all trees on pixels with value '2020' in the "test.tif" grid
       management.loadFromMap(stand_map, 2020);
       // ... now do something ....
 
@@ -43,7 +43,7 @@ Map = {
     */
 
     /**
-    Load a grid (provided in ESRI textformat) from disk. See [landscape setup](https://iland-model.org/landscape+setup) for information about projections.
+    Load a grid (GeoTIFF or ESRI ASCII raster) from disk. See [File Formats](https://iland-model.org/file_formats#raster-files) and [landscape setup](https://iland-model.org/landscape+setup) for information about CRS and projections.
 
     @method load
     @param {string} file_name
@@ -82,7 +82,7 @@ Map = {
     @Example
     // load a extra stand grid
     var extra_stand_grid = new Map();
-    extra_stand_grid.load(Globals.path('gis/stand_grid2.asc'));
+    extra_stand_grid.load(Globals.path('gis/stand_grid2.tif'));
     extra_stand_grid.registerUI();
       */
 

@@ -60,27 +60,8 @@ public:
     template <class T>
     void run(void (T::*funcptr)(), QVector<T>& container, const bool forceSingleThreaded) const;
 
-    /// run using a lambda function
-    // T: The type of element in the container (e.g., ResourceUnit*)
-    // Func: The type of the lambda/functor
-    template <class T, class Func>
-    void run(Func f, const QVector<T>& container, const bool forceSingleThreaded) const
-    {
-        if (mMultithreaded && container.count() > 3 && !forceSingleThreaded) {
-            mState = MultiThreaded;
-            executeBlocking(container, f);
-        }
-        else {
-            mState = SingleThreaded;
-            // Serialized execution
-            long long counter = 0;
-            for (const auto& element : container) {
-                f(element);
-                DebugTimer::checkResponsiveness(counter++, 100);
-            }
-        }
-        mState = Inactive;
-    }
+    /// run over elements of a generic container using a callable/lambda
+    template<class Container, class Callable> void run(Callable funcptr, const Container &container, const bool forceSingleThreaded=false) const;
 
     /// run using a lambda function for each resource unit
     /// Func: The type of the lambda/functor
@@ -108,8 +89,6 @@ public:
         }
         mState = Inactive;
     }
-
-
     // run over chunks of a larger array (or grid)
     template<class T> void runGrid(void (*funcptr)(T*, T*), T* begin, T* end, const bool forceSingleThreaded=false, int minsize=10000, int maxchunks=10000) const;
 
@@ -308,6 +287,23 @@ void ThreadRunner::run(void (T::*funcptr)(), QVector<T>& container, const bool f
         long long counter = 0;
         for (T& element : container) {
             (element.*funcptr)();
+            DebugTimer::checkResponsiveness(counter++, 100);
+        }
+    }
+    mState = Inactive;
+}
+
+template<class Container, class Callable>
+void ThreadRunner::run(Callable funcptr, const Container &container, const bool forceSingleThreaded) const
+{
+    if (mMultithreaded && container.size() > 3 && forceSingleThreaded==false) {
+        mState = MultiThreaded;
+        executeBlocking(container, funcptr);
+    } else {
+        mState = SingleThreaded;
+        long long counter = 0;
+        for (const auto &element : container) {
+            funcptr(element);
             DebugTimer::checkResponsiveness(counter++, 100);
         }
     }

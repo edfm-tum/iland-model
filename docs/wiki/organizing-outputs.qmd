@@ -2,7 +2,7 @@
 title: "organizing outputs"
 ---
 
-Outputs in iLand are per default created as a SQLite database. Every type of [output](outputs.qmd) is represented by one table within this output database. Thus, the results of one simulation run are contained in one single file. Each iLand output database contains a small table named "runinfo" which stores the timestamp when the simulation was started, and iLand version information.
+Outputs in iLand are per default created as a [SQLite database](file_formats.qmd#sqlite-databases). Every type of [output](outputs.qmd) is represented by one table within this output database. Thus, the results of one simulation run are contained in one single file. Each iLand output database contains a small table named "runinfo" which stores the timestamp when the simulation was started, and iLand version information.
 Alternatively, individual outputs can be configured to generate data tables as a text file instead of a table in the output database.
 
 

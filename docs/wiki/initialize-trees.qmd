@@ -17,7 +17,7 @@ The main switch in the [project file](project-file.qmd) is *world.initialization
 | snapshot | The whole landscape is loaded from a *vegetation snapshot* (see also [Object Globals](../apidoc/classes/iland/globals.qmd), and the section [## supported initializataion files
 
 
-Currently, iLand supports two text file based input formats. One handles a list of tree individuals with defined locations and properties. The 2nd format deals with tree distributions and describes a stand using a couple of simple properties.
+Currently, iLand supports two [text-file-based (CSV)](file_formats.qmd#tabular-text-files-csv) input formats. One handles a list of tree individuals with defined locations and properties. The 2nd format deals with tree distributions and describes a stand using a couple of simple properties.
 iLand is able to load single tree files directly in Picus format.
 The type of data is determined by the key *world.initialization.type*. The following table gives an overview over the available options.
 
@@ -150,7 +150,7 @@ A predefined sequence of tree positions is defined for even and uneven resource 
 ## Using LIDAR based maximum tree heights
 
 
-A *heightGrid* can be provided to guide iLand toward respecting a grid of maximum canopy heights (for example from airborne LiDAR) during stand initialization, optionally together with a 10 m remote-sensing species map (`speciesGrid`). Both grids operate at 10 m resolution on distribution-based stand initializations (`standgrid` or `map` mode with a valid `standGrid`) and share a unified tallest-first weighted sampling scheme combining height fit, canopy-attenuated species affinity, and a local Reineke stocking cap, along with light- and seed-guided Phase 2 sapling placement. Full details on the weighting equations, CSV species affinity matrix, XML parameters, and diagnostic log output are documented on [Using canopy height and species maps](initialize-trees-remote-sensing.qmd).
+A *heightGrid* can be provided to guide iLand toward respecting a grid of maximum canopy heights (for example from airborne LiDAR) during stand initialization, optionally together with a 10 m remote-sensing species map (`speciesGrid`). Both grids can be provided as GeoTIFF (`.tif`/`.tiff`, recommended) or ESRI ASCII (`.asc`) rasters (see [File Formats](file_formats.qmd#raster-files)), operate at 10 m resolution on distribution-based stand initializations (`standgrid` or `map` mode with a valid `standGrid`), and share a unified tallest-first weighted sampling scheme combining height fit, canopy-attenuated species affinity, and a local Reineke stocking cap, along with light- and seed-guided Phase 2 sapling placement. Full details on the weighting equations, CSV species affinity matrix, XML parameters, and diagnostic log output are documented on [Using canopy height and species maps](initialize-trees-remote-sensing.qmd).
 
 
 

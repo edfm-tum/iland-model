@@ -98,7 +98,7 @@ clears/resets the internal grids (10m cells, 100m cells), i.e. damage and spread
 increments the internal year counter - this is useful multiple years of bark beetles should be simulated without iLand running (which would synchronize the simulation year).
 
 **gridToFile(type, filename)**
-writes a grid of type *type* to a ESRI ASCII grid (*filename*). *type* is one of the available grids (see [#Barkbeetle_visualization|here](barkbeetle-module.qmd)). The project folder is the default location for *filename*.
+writes a grid of type *type* to an ESRI ASCII grid (*filename*). *type* is one of the available grids (see [#Barkbeetle_visualization|here](barkbeetle-module.qmd)). The project folder is the default location for *filename*. To export as GeoTIFF instead, use `BarkBeetle.grid(type).save('output.tif')`.
 
 **grid(type)**
 retrieve a grid of the type *type* (see also *gridToFile()*, [Grid](../apidoc/classes/iland/grid.qmd)).

@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
@@ -40,11 +42,7 @@ jobs:
       # --- dependencies ---
       - name: Install Dependencies (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfreeimage-dev libxcb-cursor0 libwayland-dev libxkbcommon-dev
-
-      - name: Install FreeImage (macOS)
-        if: runner.os == 'macOS'
-        run: brew install freeimage
+        run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 libwayland-dev libxkbcommon-dev
 
       # --- Build Phase ---
       - name: Setup MSVC (Windows)
@@ -76,7 +74,6 @@ jobs:
           copy src/iland/build/release/release/iland.exe deploy-win/
           copy src/ilandc/build/release/release/ilandc.exe deploy-win/
           copy src/fonstudio/build/release/release/fonstudio.exe deploy-win/
-          copy libs/win/FreeImage.dll deploy-win/
           windeployqt --release --no-translations --compiler-runtime --qmldir src/iland/qml deploy-win/iland.exe
           move build_log.txt deploy-win/
           Compress-Archive -Path deploy-win/* -DestinationPath iLand-Windows.zip
@@ -117,7 +114,7 @@ jobs:
           
           # 6. Setup .desktop file and icon (required by linuxdeployqt for AppImage creation)
           echo -e "[Desktop Entry]\nName=iLand\nExec=iland\nIcon=iland\nType=Application\nCategories=Science;" > AppDir/iland.desktop
-          touch AppDir/iland.png
+          cp src/iland/res/iLand512.png AppDir/iland.png
 
           # Keep only the SQLite driver; delete all others (Mimer, ODBC, PostgreSQL, etc.) to prevent ldd failures
           find $QT_DIR/plugins/sqldrivers/ -type f -not -name 'libqsqlite.so' -delete
@@ -143,7 +140,7 @@ jobs:
           mkdir -p AppDirConsole/usr/bin
           cp src/ilandc/build/release/ilandc AppDirConsole/usr/bin/
           echo -e "[Desktop Entry]\nName=ilandc\nExec=ilandc\nIcon=iland\nType=Application\nCategories=Science;\nTerminal=true" > AppDirConsole/ilandc.desktop
-          touch AppDirConsole/iland.png
+          cp src/iland/res/iLand512.png AppDirConsole/iland.png
 
           ./linuxdeployqt-continuous-x86_64.AppImage AppDirConsole/usr/bin/ilandc -appimage -unsupported-allow-new-glibc
 

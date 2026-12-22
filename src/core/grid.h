@@ -30,6 +30,7 @@
 //#include <cstring>
 #include <string>
 #include <sstream>
+#include <type_traits>
 
 #include "geotiff.h"
 #include "global.h"
@@ -686,15 +687,50 @@ void GridRunner<T>::neighbors8(T** rArray)
 /// rows will be y-lines, columns x-values. (see grid.cpp)
 QString gridToString(const FloatGrid &grid, const QChar sep=QChar(';'), const int newline_after=-1);
 
+#ifdef ILAND_GUI
+#include <QColor>
+#include <QImage>
+
 /// creates and return a QImage from Grid-Data.
 /// @param black_white true: max_value = white, min_value = black, false: color-mode: uses a HSV-color model from blue (min_value) to red (max_value), default: color mode (false)
 /// @param min_value, max_value min/max bounds for color calcuations. values outside bounds are limited to these values. defaults: min=0, max=1
 /// @param reverse if true, color ramps are inversed (to: min_value = white (black and white mode) or red (color mode). default = false.
 /// @return a QImage with the Grids size of pixels. Pixel coordinates relate to the index values of the grid.
-QImage gridToImage(const FloatGrid &grid,
+template <class T>
+QImage gridToImage(const Grid<T> &grid,
                    bool black_white=false,
                    double min_value=0., double max_value=1.,
-                   bool reverse=false);
+                   bool reverse=false)
+{
+    QImage res(grid.sizeX(), grid.sizeY(), QImage::Format_ARGB32);
+    QRgb col;
+    int grey;
+    double rval;
+    for (int x = 0; x < grid.sizeX(); ++x) {
+        for (int y = 0; y < grid.sizeY(); ++y) {
+            const T raw = grid.constValueAtIndex(x, y);
+            if (grid.isNull(raw)) {
+                res.setPixel(x, y, qRgba(0, 0, 0, 0));
+                continue;
+            }
+            rval = static_cast<double>(raw);
+            rval = std::max(min_value, rval);
+            rval = std::min(max_value, rval);
+            double norm = (max_value > min_value) ? (rval - min_value) / (max_value - min_value) : 0.0;
+            if (reverse)
+                norm = 1.0 - norm;
+            if (black_white) {
+                grey = static_cast<int>(255.0 * norm);
+                col = QColor(grey, grey, grey).rgb();
+            } else {
+                col = QColor::fromHsvF(0.66666666666 * norm, 0.95, 0.95).rgb();
+            }
+            res.setPixel(x, y, col);
+        }
+    }
+    return res;
+}
+#endif
 
 
 /** load into 'rGrid' the content of the image pointed at by 'fileName'.
@@ -781,25 +817,90 @@ QString gridToString(const Grid<T> &grid, std::function<U(const T&)> valueFuncti
 
 void modelToWorld(const Vector3D &From, Vector3D &To);
 
+template <typename T>
+inline GeoTIFF::DataType detectGeoTiffDataType()
+{
+    using BaseT = std::decay_t<T>;
+    if constexpr (std::is_same_v<BaseT, char>) {
+        return std::is_signed_v<char> ? GeoTIFF::DTSINT8 : GeoTIFF::DTUINT8;
+    } else if constexpr (std::is_same_v<BaseT, int8_t>) {
+        return GeoTIFF::DTSINT8;
+    } else if constexpr (std::is_same_v<BaseT, uint8_t>) {
+        return GeoTIFF::DTUINT8;
+    } else if constexpr (std::is_same_v<BaseT, int16_t>) {
+        return GeoTIFF::DTSINT16;
+    } else if constexpr (std::is_same_v<BaseT, uint16_t>) {
+        return GeoTIFF::DTUINT16;
+    } else if constexpr (std::is_same_v<BaseT, int32_t>) {
+        return GeoTIFF::DTSINT32;
+    } else if constexpr (std::is_same_v<BaseT, uint32_t>) {
+        return GeoTIFF::DTUINT32;
+    } else if constexpr (std::is_same_v<BaseT, float>) {
+        return GeoTIFF::DTFLOAT;
+    } else if constexpr (std::is_same_v<BaseT, double>) {
+        return GeoTIFF::DTDOUBLE;
+    } else {
+        throw IException("Unsupported data type for automatic type detection for GeoTIFF");
+    }
+}
+
+template <typename ValT>
+inline void writeGeoTiffSample(GeoTIFF &tif, uint32_t x, uint32_t y, const ValT &val)
+{
+    using BaseT = std::decay_t<ValT>;
+    if constexpr (std::is_same_v<BaseT, float>) {
+        tif.setValue(x, y, val);
+    } else if constexpr (std::is_same_v<BaseT, double>) {
+        tif.setValue(x, y, val);
+    } else if constexpr (std::is_signed_v<BaseT>) {
+        tif.setValue(x, y, static_cast<int32_t>(val));
+    } else {
+        tif.setValue(x, y, static_cast<double>(val));
+    }
+}
+
 /// Save a grid to a GeoTIFF and provide a valueFunction to extract the basic data from a class/structure
 /// @param fileName string file path
 /// @param datatype the datatype for the tif file (see geotiff.h for values)
-/// @param valueFunction function that should return a double (for NA use std::numeric_limits<double>::lowest())
+/// @param valueFunction function that should return a value (for NA use std::numeric_limits<U>::lowest())
 template <class T, typename U>
 bool gridToGeoTIFF(const Grid<T> &grid, const QString &fileName, GeoTIFF::TIFDatatype datatype, std::function<U(const T&)> valueFunction)
 {
-    GeoTIFF tif;
-    tif.initialize(grid.sizeX(), grid.sizeY(), datatype);
+    try {
+        Vector3D model(grid.metricRect().left(), grid.metricRect().top(), 0.);
+        Vector3D world;
+        modelToWorld(model, world);
+        const double oxLeft = world.x();
+        const double oyTop = world.y() + grid.sizeY() * static_cast<double>(grid.cellsize());
+        const GeoTIFF::DataType effectiveType = (datatype == GeoTIFF::DTUNKNOWN) ? detectGeoTiffDataType<U>() : datatype;
+        const double noData = GeoTIFF::defaultNoDataFor(effectiveType);
 
-    for (int y=0; y<grid.sizeY();++y){
-        for (int x=0;x<grid.sizeX();x++){
-            U value = valueFunction(grid.constValueAtIndex(x,y));
-            //if (value > std::numeric_limits<double>::min())
-            tif.setValue(x, y, value );
+        GeoTIFF tif;
+        tif.initialize(static_cast<uint32_t>(grid.sizeX()),
+                       static_cast<uint32_t>(grid.sizeY()),
+                       oxLeft, oyTop, static_cast<double>(grid.cellsize()),
+                       effectiveType, noData);
+
+        for (int y = 0; y < grid.sizeY(); ++y) {
+            for (int x = 0; x < grid.sizeX(); ++x) {
+                const U value = valueFunction(grid.constValueAtIndex(x, y));
+                bool isNull = false;
+                if constexpr (std::is_floating_point_v<U>) {
+                    isNull = std::isnan(value) || (value == std::numeric_limits<U>::lowest());
+                } else if constexpr (std::is_signed_v<U>) {
+                    isNull = (value == std::numeric_limits<U>::lowest());
+                }
+                if (isNull)
+                    tif.setValue(static_cast<uint32_t>(x), static_cast<uint32_t>(y), noData);
+                else
+                    writeGeoTiffSample(tif, static_cast<uint32_t>(x), static_cast<uint32_t>(y), value);
+            }
         }
-    }
 
-    return tif.saveToFile(fileName);
+        return tif.saveToFile(fileName.toUtf8().toStdString());
+    } catch (const std::exception &e) {
+        throw IException(QString::fromUtf8(e.what()));
+    }
 }
 
 /// Save a simple grid to a GeoTIFF
@@ -809,16 +910,41 @@ bool gridToGeoTIFF(const Grid<T> &grid, const QString &fileName, GeoTIFF::TIFDat
 template <class T>
 bool gridToGeoTIFF(const Grid<T> &grid, const QString &fileName, GeoTIFF::TIFDatatype datatype)
 {
-    GeoTIFF tif;
-    tif.initialize(grid.sizeX(), grid.sizeY(), datatype);
+    try {
+        Vector3D model(grid.metricRect().left(), grid.metricRect().top(), 0.);
+        Vector3D world;
+        modelToWorld(model, world);
+        const double oxLeft = world.x();
+        const double oyTop = world.y() + grid.sizeY() * static_cast<double>(grid.cellsize());
+        const GeoTIFF::DataType effectiveType = (datatype == GeoTIFF::DTUNKNOWN) ? detectGeoTiffDataType<T>() : datatype;
+        const double noData = GeoTIFF::defaultNoDataFor(effectiveType);
 
-    for (int y=0; y<grid.sizeY();++y){
-        for (int x=0;x<grid.sizeX();x++){
-            tif.setValue(x,y, grid.constValueAtIndex(x,y));
+        GeoTIFF tif;
+        tif.initialize(static_cast<uint32_t>(grid.sizeX()),
+                       static_cast<uint32_t>(grid.sizeY()),
+                       oxLeft, oyTop, static_cast<double>(grid.cellsize()),
+                       effectiveType, noData);
+
+        for (int y = 0; y < grid.sizeY(); ++y) {
+            for (int x = 0; x < grid.sizeX(); ++x) {
+                const T &value = grid.constValueAtIndex(x, y);
+                bool isNull = false;
+                if constexpr (std::is_floating_point_v<T>) {
+                    isNull = std::isnan(value) || grid.isNull(value);
+                } else if constexpr (std::is_signed_v<T>) {
+                    isNull = grid.isNull(value);
+                }
+                if (isNull)
+                    tif.setValue(static_cast<uint32_t>(x), static_cast<uint32_t>(y), noData);
+                else
+                    writeGeoTiffSample(tif, static_cast<uint32_t>(x), static_cast<uint32_t>(y), value);
+            }
         }
-    }
 
-    return tif.saveToFile(fileName);
+        return tif.saveToFile(fileName.toUtf8().toStdString());
+    } catch (const std::exception &e) {
+        throw IException(QString::fromUtf8(e.what()));
+    }
 }
 
 
@@ -885,31 +1011,10 @@ QString gridToESRIRaster(const Grid<T> &grid)
 template <class T, typename U>
 bool gridToFile(const Grid<T> &grid, const QString &fileName, std::function<U(const T&)> valueFunction, GeoTIFF::TIFDatatype datatype=GeoTIFF::DTUNKNOWN)
 {
-    // number of fires per cell:
-    if (fileName.endsWith(".tif", Qt::CaseInsensitive)) {
-        // save as tif
-        // save as tif
-        GeoTIFF::TIFDatatype auto_datatype;
-        if (datatype == GeoTIFF::DTUNKNOWN) {
-            // Automatic datatype detection
-            if (std::is_same_v<U, int16_t>) {
-                auto_datatype = GeoTIFF::DTSINT16;
-            } else if (std::is_same_v<U, int32_t>) {
-                auto_datatype = GeoTIFF::DTSINT32;
-            } else if (std::is_same_v<U, float>) {
-                auto_datatype = GeoTIFF::DTFLOAT;
-            } else if (std::is_same_v<U, double>) {
-                auto_datatype = GeoTIFF::DTDOUBLE;
-            } else {
-                // Handle unsupported types (optional)
-                throw IException("Unsupported data type for automatic type detection for GeoTIFF");
-            }
-        } else {
-            auto_datatype = datatype;
-        }
-
-        return gridToGeoTIFF( grid, fileName, auto_datatype, valueFunction);
-
+    if (fileName.endsWith(".tif", Qt::CaseInsensitive) || fileName.endsWith(".tiff", Qt::CaseInsensitive)) {
+        const GeoTIFF::TIFDatatype auto_datatype =
+                (datatype == GeoTIFF::DTUNKNOWN) ? detectGeoTiffDataType<U>() : datatype;
+        return gridToGeoTIFF(grid, fileName, auto_datatype, valueFunction);
     } else {
         QString result = gridToESRIRaster(grid, valueFunction);
         Helper::saveToTextFile(fileName, result);
@@ -918,7 +1023,7 @@ bool gridToFile(const Grid<T> &grid, const QString &fileName, std::function<U(co
 }
 
 
-/// Save a grid to a file (either ASC or GeoTIFF) using a simple data type. The type of file depends on the file ending (.tif or .TIF -> GeoTIFF).
+/// Save a grid to a file (either ASC or GeoTIFF) using a simple data type. The type of file depends on the file ending (.tif/.tiff -> GeoTIFF).
 /// Template parameter: class the grid consists of. The datatype is autodetected if not provided.
 /// @param grid grid to save
 /// @param fileName string file path
@@ -927,36 +1032,14 @@ bool gridToFile(const Grid<T> &grid, const QString &fileName, std::function<U(co
 template <class T>
 bool gridToFile(const Grid<T> &grid, const QString &fileName, GeoTIFF::TIFDatatype datatype = GeoTIFF::DTUNKNOWN)
 {
-    // determine type of file format based on filename
-    if (fileName.endsWith(".tif", Qt::CaseInsensitive)) {
-        // save as tif
-        GeoTIFF::TIFDatatype auto_datatype;
-        if (datatype == GeoTIFF::DTUNKNOWN) {
-            // Automatic datatype detection
-            if (std::is_same_v<T, int16_t>) {
-                auto_datatype = GeoTIFF::DTSINT16;
-            } else if (std::is_same_v<T, int32_t>) {
-                auto_datatype = GeoTIFF::DTSINT32;
-            } else if (std::is_same_v<T, float>) {
-                auto_datatype = GeoTIFF::DTFLOAT;
-            } else if (std::is_same_v<T, double>) {
-                auto_datatype = GeoTIFF::DTDOUBLE;
-            } else {
-                // Handle unsupported types (optional)
-                throw IException("Unsupported data type for automatic type detection for GeoTIFF");
-            }
-        } else {
-        auto_datatype = datatype;
-        }
-
-        return gridToGeoTIFF<T>( grid, fileName, auto_datatype);
-
+    if (fileName.endsWith(".tif", Qt::CaseInsensitive) || fileName.endsWith(".tiff", Qt::CaseInsensitive)) {
+        const GeoTIFF::TIFDatatype auto_datatype =
+                (datatype == GeoTIFF::DTUNKNOWN) ? detectGeoTiffDataType<T>() : datatype;
+        return gridToGeoTIFF<T>(grid, fileName, auto_datatype);
     } else {
         QString result = gridToESRIRaster<T>(grid);
-
         Helper::saveToTextFile(fileName, result);
         return true;
-
     }
 }
 
@@ -965,7 +1048,7 @@ template <class T>
 bool Grid<T>::loadGridFromFile(const QString &fileName)
 {
 
-    if (fileName.endsWith(".tif", Qt::CaseInsensitive) ) {
+    if (fileName.endsWith(".tif", Qt::CaseInsensitive) || fileName.endsWith(".tiff", Qt::CaseInsensitive)) {
         return loadGridFromGeoTIFF(fileName);
     }
 
@@ -1077,6 +1160,23 @@ bool Grid<T>::loadGridFromFile(const QString &fileName)
     return true;
 }
 
+inline void checkAndLogGeoTiffLoad(const GeoTIFF &tif, const QString &fileName)
+{
+    if (GeoTIFF::hasExplicitDefaultCrs()) {
+        const int loadedEpsg = tif.crs().epsgCode();
+        const int cfgEpsg = GeoTIFF::defaultCrs().epsgCode();
+        if (loadedEpsg != 0 && cfgEpsg != 0 && loadedEpsg != cfgEpsg) {
+            qWarning() << QString("GeoTIFF '%1' has EPSG:%2, which differs from configured model.world.location.epsg (EPSG:%3). Keeping configured EPSG:%3 for exports.")
+                              .arg(fileName).arg(loadedEpsg).arg(cfgEpsg);
+        }
+    }
+    qInfo() << QString("Loaded TIF '%1', x/y: %2/%3, cellsize: %4, width: %5, height: %6, datatype %7, CRS: %8")
+                   .arg(fileName).arg(tif.ox()).arg(tif.oy())
+                   .arg(tif.cellsize()).arg(tif.ncol()).arg(tif.nrow())
+                   .arg(static_cast<int>(tif.dataType()))
+                   .arg(QString::fromStdString(tif.crs().description()));
+}
+
 template<typename T>
 bool Grid<T>::loadGridFromGeoTIFF(const QString &fileName) {
     Q_UNUSED(fileName)
@@ -1085,43 +1185,51 @@ bool Grid<T>::loadGridFromGeoTIFF(const QString &fileName) {
 
 template<> inline bool Grid<double>::loadGridFromGeoTIFF(const QString &fileName)
 {
-    GeoTIFF tif;
-    tif.loadImage(fileName);
-    // fill grid with the contents of the file, but first set up the grid
-    //    RectF rect(tif.ox(), tif.oy(), tif.ox() + tif.ncol()*tif.cellsize(), tif.oy() + tif.nrow()*tif.cellsize());
-    QRectF rect(tif.ox(), tif.oy() - tif.nrow()*tif.cellsize(), // x,y
-                tif.ncol()*tif.cellsize(), tif.nrow()*tif.cellsize() ); // width, height
-    setup(rect, tif.cellsize());
-    tif.copyToDoubleGrid(this);
-    return true;
-    //tif.saveToGrid(this)
+    try {
+        GeoTIFF tif;
+        tif.loadImage(fileName.toUtf8().toStdString());
+        checkAndLogGeoTiffLoad(tif, fileName);
+        QRectF rect(tif.ox(), tif.oy() - tif.nrow() * tif.cellsize(),
+                    tif.ncol() * tif.cellsize(), tif.nrow() * tif.cellsize());
+        setup(rect, tif.cellsize());
+        tif.copyToDouble(begin(), nullValue());
+        return true;
+    } catch (const std::exception &e) {
+        throw IException(QString::fromUtf8(e.what()));
+    }
 }
 template<> inline bool Grid<float>::loadGridFromGeoTIFF(const QString &fileName)
 {
-    GeoTIFF tif;
-    tif.loadImage(fileName);
-    // fill grid with the contents of the file, but first set up the grid
-    // Note: Y coord inverse, y from tif = upper edge
-    QRectF rect(tif.ox(), tif.oy() - tif.nrow()*tif.cellsize(),
-                tif.ncol()*tif.cellsize(), tif.nrow()*tif.cellsize() ); // width, height
-    setup(rect, tif.cellsize());
-    tif.copyToFloatGrid(this);
-    return true;
-    //tif.saveToGrid(this)
+    try {
+        GeoTIFF tif;
+        tif.loadImage(fileName.toUtf8().toStdString());
+        checkAndLogGeoTiffLoad(tif, fileName);
+        QRectF rect(tif.ox(), tif.oy() - tif.nrow() * tif.cellsize(),
+                    tif.ncol() * tif.cellsize(), tif.nrow() * tif.cellsize());
+        setup(rect, tif.cellsize());
+        tif.copyToFloat(begin(), nullValue());
+        return true;
+    } catch (const std::exception &e) {
+        throw IException(QString::fromUtf8(e.what()));
+    }
 }
 
 template<> inline bool Grid<int>::loadGridFromGeoTIFF(const QString &fileName)
 {
-    GeoTIFF tif;
-    tif.loadImage(fileName);
-    // fill grid with the contents of the file, but first set up the grid
-    //    RectF rect(tif.ox(), tif.oy(), tif.ox() + tif.ncol()*tif.cellsize(), tif.oy() + tif.nrow()*tif.cellsize());
-    QRectF rect(tif.ox(), tif.oy() - tif.nrow()*tif.cellsize(),
-                tif.ncol()*tif.cellsize(), tif.nrow()*tif.cellsize() ); // width, height
-    setup(rect, tif.cellsize());
-    tif.copyToIntGrid(this);
-    return true;
-    //tif.saveToGrid(this)
+    static_assert(sizeof(int) == sizeof(int32_t) && std::is_signed_v<int>,
+                  "Grid<int>::loadGridFromGeoTIFF requires 32-bit signed int");
+    try {
+        GeoTIFF tif;
+        tif.loadImage(fileName.toUtf8().toStdString());
+        checkAndLogGeoTiffLoad(tif, fileName);
+        QRectF rect(tif.ox(), tif.oy() - tif.nrow() * tif.cellsize(),
+                    tif.ncol() * tif.cellsize(), tif.nrow() * tif.cellsize());
+        setup(rect, tif.cellsize());
+        tif.copyToInt32(reinterpret_cast<int32_t *>(begin()), static_cast<int32_t>(nullValue()));
+        return true;
+    } catch (const std::exception &e) {
+        throw IException(QString::fromUtf8(e.what()));
+    }
 }
 
 

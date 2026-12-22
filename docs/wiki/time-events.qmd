@@ -11,7 +11,7 @@ title: "time events"
 
 Via the *[environment file](simulation-extent.qmd)* values for several parameters (i.e. project file settings) can be defined spatially explicit. A similar approach exists for setting parameter values in *time*. This feature is controlled with the *timeEventsEnabled* and *timeEventsFile* keys in the *model.world*-section of the [project file](project-file.qmd).
 It works as follows:
-The file *timeEventsFile* is loaded and interpreted as a CSV text file. The column *year* is mandatory. Every other column name is interpreted as key in the project file, or as special key. In the year given in the *year* column the values from the other columns of a row are processed, i.e. set.
+The file *timeEventsFile* is loaded and interpreted as a [CSV text file](file_formats.qmd#tabular-text-files-csv). The column *year* is mandatory. Every other column name is interpreted as key in the project file, or as special key. In the year given in the *year* column the values from the other columns of a row are processed, i.e. set.
 If the column name is:
 
 * *'script*' or *'javascript*': the value is interpreted as javascript expression and evaluated in the management context.

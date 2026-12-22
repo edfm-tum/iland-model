@@ -13,7 +13,7 @@ There are two primary ways of editing the project file:
 
 You can add comments directly above a setting in the XML file using standard XML comments: `<!-- comment -->`. The iLand C++ graphical settings dialog parses and displays these comments (indicated by a pen icon).
 
-For a complete tabular list of all settings, including defaults, data types, and C++ tooltips, see the [Project Settings Reference](project-file-reference.qmd).
+For a complete tabular list of all settings, including defaults, data types, and C++ tooltips, see the [Project Settings Reference](project-file-reference.qmd). For an overview of all input and output formats used by iLand (GeoTIFF, CSV, XML, SQLite), see [File Formats](file_formats.qmd).
 
 ## Example Files
 

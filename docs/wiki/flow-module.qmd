@@ -1,15 +1,12 @@
 ---
-title: "flow module"
+title: flow module
 ---
-
-
-## flow module
 
 The flow module is a sub module of iLand for simulating gravitational mass flows (GMF) such as snow avalanches, rockfall, and mudflows. See [disturbance modules](disturbance-modules.qmd) for a list of available modules.
 
 Scientific background and the python reference implementation of FlowPy are available at:
-*   **FlowPy Reference Implementation**: [inros/FlowPy on GitHub](https://github.com/inros/FlowPy) (Zenodo: [10.5281/zenodo.4764835](https://doi.org/10.5281/zenodo.4764835))
-*   **Com4Flow**: Related model concepts for hazard and forest protection assessment (e.g., com4flow).
+* **FlowPy Reference Implementation**: [inros/FlowPy on GitHub](https://github.com/inros/FlowPy) (Zenodo: [10.5281/zenodo.4764835](https://doi.org/10.5281/zenodo.4764835))
+* **Com4Flow**: Related model concepts for hazard and forest protection assessment (e.g., com4flow).
 
 ---
 
@@ -30,9 +27,9 @@ The flow module uses a grid-based kinematic model of block movement with Coulomb
     -   **Forest Friction**: Increases the baseline friction angle ($\alpha$) in forested areas. The effect is linearly reduced as flow velocity increases, up to a cutoff velocity (`noFrictionEffectVelocity`).
     -   **Forest Detrainment**: Flux is dynamically absorbed/deposited by forest structures, linearly reduced up to a cutoff velocity (`noDetrainmentEffectVelocity`).
 *   **Starting/Release Cells Processing**: Starting cells are sorted by elevation in descending order and executed sequentially. 
-    *   If `skipTraversedCells` is `true`, any starting cell that has already been traversed by a path originating from a higher altitude cell (energy height $Z_\delta > 0$) is skipped. This reproduces the FlowPy reference behavior (assuming lower release zones are incorporated into the downhill flow).
-    *   If `skipTraversedCells` is `false`, all starting cells are executed, representing independent triggers (worst-case scenario envelope).
-*   **Uphill Back-tracking**: When a flow path hits a cell designated as critical infrastructure ($>0$), the module performs a single-pass linear-time topological backward propagation along the ancestors of that path. The upslope cells contributing to the hazard exposure are mapped in the `backCalc` output grid with the maximum priority of the infrastructure they threaten.
+    *   If `previewMode` is `true`, any starting cell that has already been traversed by a path originating from a higher altitude cell (energy height $Z_\delta > 0$) is skipped for a faster preview. Note that additive outputs (`count`, `energySum`) are invalid in preview mode.
+    *   If `previewMode` is `false` (default), all starting cells are executed independently (matching `com4FlowPy`).
+*   **Uphill Back-tracking**: When a flow path hits a cell designated as critical infrastructure ($>0$), the module performs a single-pass topological backward propagation along the coordinate-merged directed graph of visited cells within that path (matching `com4FlowPy`). All upslope cells contributing to the hazard exposure are mapped in the `backCalc` output grid with the maximum priority of the infrastructure they threaten.
 
 ---
 
@@ -54,8 +51,7 @@ The behavior of the flow module is configured in the XML [project file](project-
 | exp | double | Divergence exponent controlling lateral flow spread. Higher values force flow along steepest descent (channelized), lower values spread. |
 | fluxThreshold | double | Minimum routing flux threshold. Below this value, flow propagation stops on that path. Default is 0.0003. |
 | maxZDelta | double | Maximum kinetic energy height $Z_\delta$ (meters) to prevent non-physical velocity build-up. |
-| skipTraversedCells | boolean | Toggle to skip starting/release cells that have already been traversed by a previous downhill path (default is `true` to reproduce Python FlowPy reference behavior). |
-
+| previewMode | boolean | Toggle to skip starting/release cells that have already been traversed by a previous downhill path for faster previews (default is `false`; note that additive outputs like `count` and `energySum` are invalid when enabled). |
 
 **process-specific parameters (under modules.flow.avalanche, modules.flow.rockfall, etc.)**
 
@@ -136,6 +132,7 @@ Returns a copy of the flow module internal grid specified by `gridtype` (e.g. `'
 To reproduce runs or compare C++ simulation outputs with the Python FlowPy reference implementation, you can run the flow module on a custom DEM and custom FSI grid, independent of the active iLand simulation space.
 
 ### Constraints
+
 1.  **Grid Resolution**: The custom DEM and FSI grids must have a cell size of exactly **10 meters**.
 2.  **Explicit FSI Requirement**: Because a custom landscape has no associated iLand tree height grid, dynamic FSI calculation is not possible. You **must** call `Flow.setFSI(grid)` with a grid matching the custom DEM before running the simulation.
 3.  **Automatic Execution Lock**: Once `setCustomLandscape` is called, the yearly simulation loop of iLand will trigger an error if it reaches the flow module, ensuring custom runs are only triggered manually via Javascript.
@@ -152,11 +149,11 @@ function runCustomComparison() {
     var infra = new Grid();
     var startMask = new Grid();
     
-    // Load ESRI ASC grids
-    dem.load('experiments/dem_50x50_10m.asc');
-    fsi.load('experiments/fsi_50x50_10m.asc');
-    infra.load('experiments/infrastructure_50x50.asc');
-    startMask.load('experiments/start_area_50x50.asc');
+    // Load raster grids (GeoTIFF or ESRI ASCII)
+    dem.load('experiments/dem_50x50_10m.tif');
+    fsi.load('experiments/fsi_50x50_10m.tif');
+    infra.load('experiments/infrastructure_50x50.tif');
+    startMask.load('experiments/start_area_50x50.tif');
     
     // Initialize custom landscape and simulation parameters
     Flow.setCustomLandscape(dem);
@@ -170,8 +167,8 @@ function runCustomComparison() {
     Flow.run('avalanche');
     
     // Save results for offline analysis
-    Flow.grid('energy').save('experiments/output_energy.asc');
-    Flow.grid('backCalc').save('experiments/output_backCalc.asc');
+    Flow.grid('energy').save('experiments/output_energy.tif');
+    Flow.grid('backCalc').save('experiments/output_backCalc.tif');
     console.log("Custom landscape comparison run complete.");
 }
 ```
@@ -191,8 +188,8 @@ function runFlow() {
     if (typeof runFlow.mask === 'undefined') {
         runFlow.mask = new Grid();
         runFlow.infra = new Grid();
-        runFlow.mask.load('gis/slope_35_60.asc');
-        runFlow.infra.load('gis/infrastructure.asc');   
+        runFlow.mask.load('gis/slope_35_60.tif');
+        runFlow.infra.load('gis/infrastructure.tif');   
     }
 
     if (Globals.year % 10 != 0) {
@@ -215,9 +212,9 @@ function runFlow() {
 }
 
 function saveGrids() {
-    Flow.grid('FSI').save(`output/grid_FSI_${Globals.year}.asc`);
-    Flow.grid('backCalc').save(`output/grid_backCalc_${Globals.year}.asc`);
-    Flow.grid('energy').save(`output/grid_energy_${Globals.year}.asc`);
+    Flow.grid('FSI').save(`output/grid_FSI_${Globals.year}.tif`);
+    Flow.grid('backCalc').save(`output/grid_backCalc_${Globals.year}.tif`);
+    Flow.grid('energy').save(`output/grid_energy_${Globals.year}.tif`);
 }
 ```
 
@@ -234,8 +231,8 @@ This example demonstrates how to perform a parameter sweep study using `Globals.
 function runParameterSweep() {
     var mask = new Grid();
     var infra = new Grid();
-    mask.load('gis/slope_35_60.asc');
-    infra.load('gis/infrastructure.asc');
+    mask.load('gis/slope_35_60.tif');
+    infra.load('gis/infrastructure.tif');
     
     // Set static starting conditions and infrastructure
     Flow.setInfrastructure(infra);
@@ -259,7 +256,7 @@ function runParameterSweep() {
         
         // Save the resulting energy grid for this configuration
         var energyGrid = Flow.grid('energy');
-        energyGrid.save("output/avalanche_sweep_exp" + expVal + ".asc");
+        energyGrid.save("output/avalanche_sweep_exp" + expVal + ".tif");
     }
     console.log("Parameter sweep study completed successfully.");
 }

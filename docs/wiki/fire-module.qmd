@@ -197,7 +197,7 @@ winddirection: wind direction (0°=N..180°=S..270=W°), drawn randomly if omitt
 The function starts a fire not from a point, but from a line along the iLand landscape perimeter. The incoming fire front is defined by a center point along the perimeter (*x_meter* / *y_meter* in the iLand reference system, the model looks for the closest 20m edge pixel within 100m; if no pixel is found an error is thrown) and the *perimeter_length*. iLand ignites the edge of the landscape left/right from the center point at a total length of *perimeter_length* (m). From this ignited cell the fire spreads using the usual spread algorithm; the maximum fire size is constrained to *firesize_m2*. If *simulate* is true no actual fire is simulated, but only the edge detection is executed. The return value is the realized fire size (when simulate is false), or the number of edge cells ignited (when simulate is true). See also the code example at the bottom of the page.
 
 **Fire.gridToFile(gridtype, filename)**
-This function saves a fire specific grid (specified by *gridtype*) in ESRI raster textfile format to *filename*. Possible values for *gridtype* are:
+This function saves a fire specific grid (specified by *gridtype*) as a **GeoTIFF** (when *filename* ends with `.tif` or `.tiff`, case-insensitive) or ESRI ASCII raster file (see [File Formats](file_formats.qmd#raster-files)). Possible values for *gridtype* are:
 
 * *basalarea*: share of died trees (basal area) on burning pixels (0..1) (RU-Level)
 * *kbdi*: current values for the kbdi drought index (0..1) (RU-Level)
@@ -210,8 +210,8 @@ This function saves a fire specific grid (specified by *gridtype*) in ESRI raste
 
 
 ```javascript
-// save the shape of the fire in ESRI raster format
-  Fire.gridToFile('spread', 'e:/spread.txt');
+// save the shape of the fire as GeoTIFF (or use .asc/.txt for ESRI ASCII)
+  Fire.gridToFile('spread', 'e:/spread.tif');
 ```
 
 
@@ -220,9 +220,9 @@ Returns a grid of given *gridtype* (string) as a Javascript Object. See [Grid Ja
 
 
 ```javascript
-// retrieve and save the shape of the fire in ESRI raster format
+// retrieve and save the shape of the fire as GeoTIFF (or .asc for ESRI ASCII)
   var spread_grid = Fire.grid('spread');
-  spread_grid.save(Globals.path('temp/grid1.asc'));
+  spread_grid.save(Globals.path('temp/grid1.tif'));
 ```
 
  
@@ -241,9 +241,9 @@ Example:
 // event handler. Set the fire.onAfterFire to "afterFireProcessing()"
 function afterFireProcessing() {
    var praefix = Fire.id;
-   // save the form of the fire in ESRI raster format
+   // save the form of the fire as GeoTIFF
    // save a file for each fire
-   Fire.gridToFile('spread', 'output/fire/spread' + praefix + '.txt');
+   Fire.gridToFile('spread', 'output/fire/spread' + praefix + '.tif');
 }
 ```
 
@@ -367,10 +367,10 @@ This example shows how the burn-in locations can be "simulated":
 
 
 ```javascript
-Fire.gridToFile('border', 'temp/border.asc'); // save a grid with edge pixels
+Fire.gridToFile('border', 'temp/border.tif'); // save a grid with edge pixels
 
 Fire.igniteBurnIn(12913, 10992, 14000, 1000, true); // start a burn in, with simulate=true
-Fire.gridToFile('border', 'temp/border_with_fire.asc'); // save a grid with edge pixels
+Fire.gridToFile('border', 'temp/border_with_fire.tif'); // save a grid with edge pixels
 // now a value of 2 indicates ignited edges (1 normal edges)
 ```
 

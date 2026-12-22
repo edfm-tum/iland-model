@@ -51,6 +51,8 @@ website:
         menu:
           - text: "Reference Hub"
             href: wiki/reference.qmd
+          - text: "File Formats"
+            href: wiki/file_formats.qmd
           - text: "Outputs"
             href: wiki/outputs.qmd
           - text: "Project Settings Reference"
@@ -154,6 +156,7 @@ website:
                 - wiki/barkbeetle-module.qmd
                 - wiki/bark-beetle-disturbance.qmd
                 - wiki/bite.qmd
+                - wiki/flow-module.qmd
             - section: "Forest Management"
               file: wiki/management.qmd
               contents:
@@ -226,6 +229,7 @@ website:
           file: wiki/reference.qmd
           contents:
             - wiki/reference.qmd
+            - wiki/file_formats.qmd
             - wiki/project-file.qmd
             - wiki/project-file-reference.qmd
             - wiki/species-parameter.qmd

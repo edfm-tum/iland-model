@@ -29,7 +29,7 @@ This hierarchical structure is very flexible; typical use cases can be:
 
 
 The base of the spatial organisation is defined by the [stand grid](landscape-setup.qmd). This grid (cell size of 10m) assigns a numerical *stand ID* to each 10m pixel of the simulated landscape. This input layer can usually be derived from available GIS data. The stand grid tends to be constant during a simulation (with the exception that heavily disturbed stands may be [divided](abe-activity-salvage.qmd)).
-A input data table is used to assign each stand of the stand grid to units and agents. The file name of the text file is defined using the -+agentDataFile+- node of the [project file](project-file.qmd).
+A [tabular text data file (CSV)](file_formats.qmd#tabular-text-files-csv) is used to assign each stand of the stand grid to units and agents. The file name of the text file is defined using the -+agentDataFile+- node of the [project file](project-file.qmd).
 
 The *agentDataFile* can have the following fixed columns:
 

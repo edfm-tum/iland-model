@@ -9,6 +9,7 @@ QT += widgets
 QT += charts
 # quick: for QML based user interface
 QT += quick
+QT += quickwidgets
 
 TARGET = iland
 TEMPLATE = app
@@ -49,7 +50,6 @@ SOURCES += \
 
 HEADERS += \
     mainwindow.h \
-    ../3rdparty/FreeImage/FreeImage.h \
     stable.h \
     paintarea.h \
     tests.h \
@@ -88,8 +88,6 @@ OTHER_FILES += \
 
 DISTFILES += \
     ../../.github/workflows/build.yaml \
-    ../3rdparty/FreeImage/FreeImage.dll \
-    ../3rdparty/FreeImage/FreeImage.lib \
     ../abe-lib/ABE-library.js \
     ../abe-lib/harvest/femel.js \
     ../abe-lib/harvest/harvest.js \

@@ -524,8 +524,7 @@ force a repaint of the GUI main visualization area.
 */
 
 /**
-Creates a grid file from an iLand grid either as [ESRI style](http://en.wikipedia.org/wiki/Esri_grid) or
-GeoTIF (when the file ends with .tif or .TIF).
+Creates a grid file from an iLand grid either as GeoTIFF (when the file ends with `.tif` or `.tiff`, case-insensitive) or as [ESRI ASCII](http://en.wikipedia.org/wiki/Esri_grid) raster. See [File Formats](https://iland-model.org/file_formats#raster-files).
 
 Specify the target file name with `file_name` and the type of the source grid with the string `grid_type`.
 
@@ -542,7 +541,7 @@ See also: {{#crossLink "Globals/grid:method"}}{{/crossLink}}
 @param {numeric} height_level gives the reference height level for the height-corrected LIF `lifc` (see also the competition for light wiki page)
 @return {boolean} true on success.
 @Example
-    Globals.gridToFile('height', 'temp/heightgrid.txt'); // store in project_folder/temp
+    Globals.gridToFile('height', 'temp/heightgrid.tif'); // store in project_folder/temp
 */
 
 /**

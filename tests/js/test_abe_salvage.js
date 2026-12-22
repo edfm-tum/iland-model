@@ -104,7 +104,7 @@ function manage(year) {
     __remAfterDistY2[5] = stand.trees.loadAll();
   } else if (year === 10) {
     // Stand 4: partial disturbance in decadal plan-update year (10 % 10 === 0)
-    disturbStand(4, 'x > 360');
+    disturbStand(4, 'x > 375');
   }
 }
 

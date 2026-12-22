@@ -56,7 +56,7 @@ You can:
 
 * produce and save screenshots as image files
 
-* export grids (e.g., the LIF-grid) as a ESRI ASCII file for later use in GIS applications
+* export grids (e.g., the LIF-grid) as [GeoTIFF or ESRI ASCII](file_formats.qmd#raster-files) raster files for later use in GIS applications
 
 See the [Object Globals](../apidoc/classes/iland/globals.qmd) for more details.
 

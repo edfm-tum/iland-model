@@ -57,7 +57,7 @@ In the depicted example above, the mask image should have a size of 80x60pixel (
 
 
 The next step after defining the size and the boundaries of the project area is to define the actual content, i.e. the distribution of properties atop of the landscape.
-The chosen approach is based on a text-file-based table which is very flexible with regard to the content of this table.
+The chosen approach is based on a [text-file-based table (CSV)](file_formats.qmd#tabular-text-files-csv) which is very flexible with regard to the content of this table.
 The keys *model.world.environmentFile*, *model.world.environmentEnabled*, and *model.world.environmentMode* are the main controls. If *environmentEnabled* is set to *true*, then the *environmentFile* will be loaded and applied during the model creation. How the spatial referencing between data file resource units is established, depends  on the value of the *environmentMode* key which must be either *matrix* or *grid*:
 
 
@@ -72,7 +72,7 @@ Each row in the driver file describes the properties of one resource unit. The l
 ### *grid* mode
 
 
-In *grid* mode, each row of the driver file describes the properties of one *id* of the associated grid file. The column *id* in the driver files holds this information. The spatial grid is loaded from the file specified in *model.world.environmentGrid*. During the setup of the landscape the grid-value at the center point of each resource unit is queried. Then, the parameter values attached to that *id* are used to initialize the resource unit.
+In *grid* mode, each row of the driver file describes the properties of one *id* of the associated raster grid file. The column *id* in the driver files holds this information. The spatial grid is loaded from the file specified in *model.world.environmentGrid* (GeoTIFF `.tif`/`.tiff` or ESRI ASCII, see [File Formats](file_formats.qmd#raster-files)). During the setup of the landscape the grid-value at the center point of each resource unit is queried. Then, the parameter values attached to that *id* are used to initialize the resource unit.
 
 
 
@@ -105,4 +105,4 @@ Basically, there are three groups of settings:
 ## digital elevation model
 
 
-iLand uses a digital elevation model (DEM) of the project area as a representation of the terrain. The DEM is expected to be a text file in the [ESRI raster format](http://en.wikipedia.org/wiki/Esri_grid). The resolution of the input file may vary and iLand creates internally a DEM with a 10m resolution. In addition, maps with slope and aspect are calculated (following [Burrough and Mc Donell, 1998](http://uqu.edu.sa/files2/tiny_mce/plugins/filemanager/files/4280125/Principles) (Principles of Geographical Information Systems, Oxford University Press, New York, p.190). The DEM is loaded from the file specified in the *DEM* key of the *world* section of the [project file](project-file.qmd) and matched to the coordinates specified in the same section.
+iLand uses a digital elevation model (DEM) of the project area as a representation of the terrain. The DEM can be provided as a **GeoTIFF** (`.tif`/`.tiff`, recommended) or an [ESRI ASCII raster](http://en.wikipedia.org/wiki/Esri_grid) file (see [File Formats](file_formats.qmd#raster-files)). The resolution of the input file may vary and iLand creates internally a DEM with a 10m resolution. In addition, maps with slope and aspect are calculated (following [Burrough and Mc Donell, 1998](http://uqu.edu.sa/files2/tiny_mce/plugins/filemanager/files/4280125/Principles) (Principles of Geographical Information Systems, Oxford University Press, New York, p.190). The DEM is loaded from the file specified in the *DEM* key of the *world* section of the [project file](project-file.qmd) and matched to the coordinates specified in the same section.

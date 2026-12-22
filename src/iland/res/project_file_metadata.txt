@@ -154,21 +154,22 @@ model.world.location.x = numeric|0|x|Offset in x-direction|simple
 model.world.location.y = numeric|0|y|Offset in y-direction|simple
 model.world.location.z = numeric|0|z|Offset in z-direction|all
 model.world.location.rotation = numeric|0|Rotation|A value for rotation rotates the GIS-based input data. Note that this can have side-effects with e.g. the orientation of LIP-patterns. rotation is given in degrees.|all
+model.world.location.epsg = string||EPSG code|Optional EPSG code of the projected coordinate reference system (e.g., 32633 or EPSG:32633) used for GeoTIFF exports (especially in ASCII-only projects). Leave empty to inherit the CRS from the first loaded GeoTIFF.|simple
 
 gui.layout = group|Environment|Describe the spatial setup, i.e. how climate and site information should be arranged spatially. Typical uses are: <ul><li>no environment: single stand or generic landscapes</li><li>matrix mode: generic setups (e.g. for evaluation experiments)</li><li>grid mode: actual landscapes</li></ul> https://iland-model.org/simulation-extent#spatially_distributed_parameters
 model.world.environmentEnabled = boolean|false|Enable|If checked, the spatial distribution of several model parameters is loaded from an environment file. See keys below and the pages initialization and simulation extent for details.|simple
 model.world.environmentMode = combo|grid;matrix|Mode|This settings determines how the environment file is interpreted. Possible values are grid and matrix. In grid-mode a GIS grid defines the spatial pattern, in matrix mode resource units are addressed using the resource unit index.|simple
-model.world.environmentGrid = file|grid filename|Grid|Filename of the GIS grid which is used in grid-mode. The grid contains integer IDs which are used to map the parameter values in the environment file to resource units within the landscape.|simple
+model.world.environmentGrid = file|grid filename|Grid|Filename of the raster grid (GeoTIFF or ESRI ASCII) which is used in grid-mode. The grid contains integer IDs which are used to map the parameter values in the environment file to resource units within the landscape.|simple
 model.world.environmentFile = file|environment filename|File|filename of the environment file. Default path is the project path.|simple
 
 gui.layout = group|DEM|a digital elevation model of the landscape (required for some submodules and visualization)
-model.world.DEM = file|DEM file|DEM file|If not empty, a digital elevation model is read from a file (ESRI ASCII raster).|simple
+model.world.DEM = file|DEM file|DEM file|If not empty, a digital elevation model is read from a file (GeoTIFF or ESRI ASCII raster).|simple
 
 gui.layout = layout|hl
 
 gui.layout = group|Stand grid|a GIS file describing stand "polygons" (rastered to 10m resolution). See also initalization of vegetation https://iland-model.org/initialize-trees
 model.world.standGrid.enabled = boolean|false|Enable|If checked, the stand grid is loaded and used.|simple
-model.world.standGrid.fileName = file|stand grid file|File path|Path to the stand grid file (ESRI ASCII format, relative to the project root). See also the section location, and landscape setup.|simple
+model.world.standGrid.fileName = file|stand grid file|File path|Path to the stand grid file (GeoTIFF or ESRI ASCII raster, relative to the project root). See also the section location, and landscape setup.|simple
 gui.layout = layout|hl
 gui.layout = group|Time Events|A mechanism to trigger events over time https://iland-model.org/time-events
 model.world.timeEventsEnabled = boolean|false|Enable|If true, the time event mechanism is enabled. Similar to the spatial parameter distribution, project settings can be linked to specific year to change.|simple
@@ -457,11 +458,12 @@ gui.layout = tab|tabParameter|Parameter
 
 
 ; model.world
-gui.layout = tab|tabModules|Modules|This section covers disturbance modules for fire, wind, bark beetles and generic biotic agents.
+gui.layout = tab|tabModules|Modules|This section covers disturbance modules for fire, wind, bark beetles, generic biotic agents, and gravitational mass flows.
 modules.fire.enabled = connected|Enable Fire
 modules.wind.enabled = connected|Enable Wind
 modules.barkbeetle.enabled = connected|Enable Barkbeetle
 modules.bite.enabled = connected|Enable bite
+modules.flow.enabled = connected|Enable Flow
 
 
 ; modules.fire
@@ -530,7 +532,7 @@ modules.wind.factorEdge = numeric||Factor|Factor Edge|simple
 gui.layout = layout|hl
 gui.layout = group| Topography
 modules.wind.topoModifier = numeric||Modifier|Multiplier accounting for differences in local wind speed. The modifier is either resource unit specific (see simulation extent) or defined by 10m pixel (see setting topoGridFile). The actual wind speed for a pixel is calculated by multiplying the modifier with the speed.|simple
-modules.wind.topoGridFile = file||Grid File|Specifies a ASCII grid file containing the topoModifier. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder.|simple
+modules.wind.topoGridFile = file||Grid File|Specifies a raster grid file (GeoTIFF or ESRI ASCII) containing the topoModifier. Modifier values are sampled for 10m pixels. File paths are relative to the project root folder.|simple
 modules.wind.topexModifierType = combo|multiplicative;additive|Modifier Type|Specifies the calculation mode for values for the topoModifier. Possible values are "additive" and "multiplicative", which is the default. If "additive", the 10m-wind speed is calculated as (speed + topoModifier) * gustModifier.|simple
 
 gui.layout = layout|hl
@@ -598,7 +600,65 @@ modules.barkbeetle.referenceClimate.seasonalTemperatureAverage = numeric|12.3;43
 ; modules.bite
 gui.layout = tab|tabBITE|BITE|BITE, the Biotic Disturbance Engine is a general module to simulate biotic disturbance agents in ecosystem models. <br/>See https://iland-model.org/bite and https://iland-model.org/BITE for more details.
 modules.bite.enabled = boolean|false|Enable|Enable the bite module|simple
-modules.bite.file = file|Source code|bite code|JavaScript file that contains the definition of  bite agents.|simple
+modules.bite.file = file|Source code|bite code|JavaScript file that contains the definition of bite agents.|simple
+
+gui.layout = tab|tabFlow|Flow|The flow module simulates gravitational mass flows (GMF) like avalanches, rockfall, and mudflows. See https://iland-model.org/flow-module for details.
+modules.flow.enabled = boolean|false|Enable|Turn flow simulation on or off|simple
+
+gui.layout = group|General Settings
+modules.flow.executeJS = string||JS execution function|Name of Javascript function executed automatically at the start of each year (or leave empty).|simple
+modules.flow.alpha = numeric|30.0|Baseline friction angle|Baseline friction angle (degrees) representing Coulomb friction (mu = tan(alpha)).|simple
+modules.flow.fluxThreshold = numeric|0.0003|Flux threshold|Minimum routing flux threshold below which flow propagation stops. |simple
+modules.flow.maxZDelta = numeric|100.0|Max kinetic energy height|Maximum kinetic energy height Z_delta (meters) to prevent non-physical velocity build-up.|simple
+modules.flow.previewMode = boolean|false|Preview mode|If true, skip starting/release cells already traversed by a previous downhill path for faster previews (note: additive outputs like count and energySum are invalid in preview mode). Default is false.|simple
+
+gui.layout = group|Avalanche Settings
+modules.flow.avalanche.alpha = numeric|25.0|Baseline friction angle|Baseline friction angle for avalanche (degrees).|simple
+modules.flow.avalanche.exp = numeric|8.0|Divergence exponent|Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for avalanche.|simple
+
+gui.layout = group|Forest Friction (avalanche)
+modules.flow.avalanche.forestFriction.enabled = boolean|true|Friction Enabled|Enable/disable forest friction effects for avalanche.|simple
+modules.flow.avalanche.forestFriction.maxAddedFriction = numeric|10.0|Max added friction|Maximum additional friction angle (degrees) in dense forest.|simple
+modules.flow.avalanche.forestFriction.minAddedFriction = numeric|2.0|Min added friction|Minimum additional friction angle (degrees) in sparse forest.|simple
+modules.flow.avalanche.forestFriction.noFrictionEffectVelocity = numeric|30.0|Velocity threshold|Velocity threshold (m/s) above which the forest friction effect ceases.|simple
+
+gui.layout = group|Forest Detrainment (avalanche)
+modules.flow.avalanche.forestDetrainment.enabled = boolean|false|Detrainment Enabled|Enable/disable forest detrainment effects for avalanche.|simple
+modules.flow.avalanche.forestDetrainment.maxAddedDetrainment = numeric|0.0|Max detrainment|Maximum detrainment rate (fraction/step) in dense forest.|simple
+modules.flow.avalanche.forestDetrainment.minAddedDetrainment = numeric|0.0|Min detrainment|Minimum detrainment rate (fraction/step) in sparse forest.|simple
+modules.flow.avalanche.forestDetrainment.noDetrainmentEffectVelocity = numeric|30.0|Velocity threshold|Velocity threshold (m/s) above which forest detrainment ceases.|simple
+
+gui.layout = group|Rockfall Settings
+modules.flow.rockfall.alpha = numeric|32.0|Baseline friction angle|Baseline friction angle for rockfall (degrees).|simple
+modules.flow.rockfall.exp = numeric|50.0|Divergence exponent|Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for rockfall.|simple
+
+gui.layout = group|Forest Friction (rockfall)
+modules.flow.rockfall.forestFriction.enabled = boolean|true|Friction Enabled|Enable/disable forest friction effects for rockfall.|simple
+modules.flow.rockfall.forestFriction.maxAddedFriction = numeric|15.0|Max added friction|Maximum additional friction angle (degrees) in dense forest.|simple
+modules.flow.rockfall.forestFriction.minAddedFriction = numeric|5.0|Min added friction|Minimum additional friction angle (degrees) in sparse forest.|simple
+modules.flow.rockfall.forestFriction.noFrictionEffectVelocity = numeric|20.0|Velocity threshold|Velocity threshold (m/s) above which the forest friction effect ceases.|simple
+
+gui.layout = group|Forest Detrainment (rockfall)
+modules.flow.rockfall.forestDetrainment.enabled = boolean|true|Detrainment Enabled|Enable/disable forest detrainment effects for rockfall.|simple
+modules.flow.rockfall.forestDetrainment.maxAddedDetrainment = numeric|0.05|Max detrainment|Maximum detrainment rate (fraction/step) in dense forest.|simple
+modules.flow.rockfall.forestDetrainment.minAddedDetrainment = numeric|0.01|Min detrainment|Minimum detrainment rate (fraction/step) in sparse forest.|simple
+modules.flow.rockfall.forestDetrainment.noDetrainmentEffectVelocity = numeric|20.0|Velocity threshold|Velocity threshold (m/s) above which forest detrainment ceases.|simple
+
+gui.layout = group|Mudflow Settings
+modules.flow.mudflow.alpha = numeric|28.0|Baseline friction angle|Baseline friction angle for mudflow (degrees).|simple
+modules.flow.mudflow.exp = numeric|5.0|Divergence exponent|Divergence exponent controlling lateral routing spread (higher values channelize, lower values spread) for mudflow.|simple
+
+gui.layout = group|Forest Friction (mudflow)
+modules.flow.mudflow.forestFriction.enabled = boolean|false|Friction Enabled|Enable/disable forest friction effects for mudflow.|simple
+modules.flow.mudflow.forestFriction.maxAddedFriction = numeric|5.0|Max added friction|Maximum additional friction angle (degrees) in dense forest.|simple
+modules.flow.mudflow.forestFriction.minAddedFriction = numeric|1.0|Min added friction|Minimum additional friction angle (degrees) in sparse forest.|simple
+modules.flow.mudflow.forestFriction.noFrictionEffectVelocity = numeric|30.0|Velocity threshold|Velocity threshold (m/s) above which the forest friction effect ceases.|simple
+
+gui.layout = group|Forest Detrainment (mudflow)
+modules.flow.mudflow.forestDetrainment.enabled = boolean|false|Detrainment Enabled|Enable/disable forest detrainment effects for mudflow.|simple
+modules.flow.mudflow.forestDetrainment.maxAddedDetrainment = numeric|0.0|Max detrainment|Maximum detrainment rate (fraction/step) in dense forest.|simple
+modules.flow.mudflow.forestDetrainment.minAddedDetrainment = numeric|0.0|Min detrainment|Minimum detrainment rate (fraction/step) in sparse forest.|simple
+modules.flow.mudflow.forestDetrainment.noDetrainmentEffectVelocity = numeric|30.0|Velocity threshold|Velocity threshold (m/s) above which forest detrainment ceases.|simple
 
 
 gui.layout = tab|tabOutput|Output|Outputs in iLand are per default created as a SQLite database. Every type of output is represented by one table within this output database. Thus, the results of one simulation run are contained in one single file. <br/> See https://iland-model.org/outputs for details. <br/>Enable/disable outputs here, or go to tabs for further details.
@@ -704,7 +764,7 @@ gui.layout = group|Stand grid|Aggregated vegetation per species for each stand p
 output.standgrid.enabled = boolean|false|Enabled|Output of vegetation state aggregates on the level of stand polygons x species. Values are always aggregated per hectare of stockable forest area within each stand polygon. The output is created after the growth of the year, and for the initial state at 'startyear-1'.|simple
 output.standgrid.condition = function||Condition|Filter expression using variable 'year' to control output timing (e.g. 'in(year, 10, 20)')|simple
 output.standgrid.filter = function||Filter|Filter expression using variable 'id' to restrict output to specific stand IDs (e.g. 'in(id, 1, 2, 3)'). Negative stand IDs are always skipped.|simple
-output.standgrid.mapFileName = string||Map file name|Optional path to a custom ESRI raster or GeoTIFF polygon grid (defaults to model.world.standGrid if empty).|simple
+output.standgrid.mapFileName = string||Map file name|Optional path to a custom GeoTIFF or ESRI ASCII raster polygon grid (defaults to model.world.standGrid if empty).|simple
 
 gui.layout = group|Stand dead|Died trees in current year on the level of RU x species. https://iland-model.org/outputs#Dead_trees_by_species_RU
 output.standdead.enabled = boolean|true|Enabled|Died trees in current year on the level of RU x species. The output is created after the growth of the year, i.e. the growth of year trees are dying in is included! NPP and NPP_kg are not recorded for trees that are removed during management.|simple
