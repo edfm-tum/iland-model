@@ -874,8 +874,8 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
             bool    browsed;
             double  nRepr;
         };
-        SapCohortTmp eligible3d[NSAPCELLS];
-        SapCohortTmp smallRegen[NSAPCELLS];
+        SapCohortTmp eligible3d[SaplingCell::NSapCells];
+        SapCohortTmp smallRegen[SaplingCell::NSapCells];
 
         auto sortDescByHeight = [](SapCohortTmp *arr, int n) {
             for (int a = 1; a < n; ++a) {
@@ -894,7 +894,7 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
         auto allocateReinekeSlots = [](const SapCohortTmp *arr, int n, int targetSlots,
                                        SapCohortTmp *outSlots, int &outCount) {
             if (n <= 0 || targetSlots <= 0) return;
-            double weights[NSAPCELLS];
+            double weights[SaplingCell::NSapCells];
             double sumW = 0.0;
             for (int i = 0; i < n; ++i) {
                 weights[i] = std::max(0.0, arr[i].nRepr);
@@ -905,8 +905,8 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
                 for (int i = 0; i < n; ++i) weights[i] = 1.0;
             }
 
-            int counts[NSAPCELLS] = {};
-            double rem[NSAPCELLS] = {};
+            int counts[SaplingCell::NSapCells] = {};
+            double rem[SaplingCell::NSapCells] = {};
             int assigned = 0;
             for (int i = 0; i < n; ++i) {
                 const double share = (weights[i] / sumW) * static_cast<double>(targetSlots);
@@ -969,13 +969,13 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
                     // Do not skip CellEmpty/CellGrass here: StandLoader::loadSaplings(),
                     // ActPlanting, Snapshot::loadSnapshot(), and Globals.addSaplings()
                     // populate slots via SaplingCell::addSapling() without calling checkState().
-                    if (sc.state == SaplingCell::CellInvalid) {
+                    if (sc.state() == SaplingCell::ECellState::CellInvalid) {
                         continue;
                     }
 
                     // Match EcoVizOut::writePDBFile: divide Reineke represented stems by total occupied cohorts on pixel.
                     int nOccupiedRaw = 0;
-                    for (int k = 0; k < NSAPCELLS; ++k) {
+                    for (int k = 0; k < SaplingCell::NSapCells; ++k) {
                         if (sc.saplings[k].is_occupied()) ++nOccupiedRaw;
                     }
                     if (nOccupiedRaw == 0) continue;
@@ -985,7 +985,7 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
                     int nSmall = 0;
                     double sumRepr3d = 0.0;
                     double sumReprSmall = 0.0;
-                    for (int k = 0; k < NSAPCELLS; ++k) {
+                    for (int k = 0; k < SaplingCell::NSapCells; ++k) {
                         const SaplingTree &st = sc.saplings[k];
                         if (!st.is_occupied() || st.species_index < 0 || st.species_index >= ruSp.size()) continue;
                         if (hasSapFilter) {
