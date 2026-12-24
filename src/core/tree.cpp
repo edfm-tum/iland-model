@@ -16,6 +16,7 @@
 **    You should have received a copy of the GNU General Public License
 **    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ********************************************************************************************/
+#include <algorithm>
 #include "global.h"
 #include "tree.h"
 
@@ -112,6 +113,14 @@ void Tree::setGrid(FloatGrid* gridToStamp, Grid<HeightGridValue> *dominanceGrid)
 double Tree::barkThickness() const
 {
     return mSpecies->barkThickness(mDbh);
+}
+
+// realized, species-normalized, growth-integrated dominance index (0..1)
+float Tree::dominance() const
+{
+    if (!mSpecies)
+        return std::clamp(mLRI, 0.f, 1.f);
+    return mSpecies->dominance(mDbh, mHeight, mLRI);
 }
 
 /// dumps some core variables of a tree to a string.

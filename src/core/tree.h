@@ -78,6 +78,7 @@ public:
     float biomassReserve() const { return mNPPReserve; } /// mass (kg) of the reserve pool
     double barkThickness() const; ///< thickness of the bark (cm)
     float stressIndex() const { return mStressIndex; } ///< the scalar stress rating (0..1)
+    float dominance() const; ///< realized dominance index (0..1; 1 = open-grown, 0 = dense/competed life history)
 
     // actions
     enum TreeRemovalType { TreeDeath=0, TreeHarvest=1, TreeDisturbance=2, TreeSalavaged=3, TreeKilled=4, TreeCutDown=5};

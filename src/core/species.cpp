@@ -28,6 +28,8 @@
 
 
 #include <QtCore>
+#include <algorithm>
+#include <cmath>
 #include "globalsettings.h"
 
 #include "species.h"
@@ -217,6 +219,7 @@ void Species::setup()
         if (mSaplingGrowthParams.sproutGrowth<1. || mSaplingGrowthParams.sproutGrowth>10)
             qWarning() << "Value of 'sapSproutGrowth' dubious for species" << name() << "(value: " << mSaplingGrowthParams.sproutGrowth << ", expected range: 1-10)";
     mSaplingGrowthParams.setupReinekeLookup(this);
+    setupHeightEnvelope();
 
     mSaplingGrowthParams.adultSproutProbability = 0.;
     QString adult_sprout = GlobalSettings::instance()->settings().value("model.species.sprouting.adultSproutProbability");
@@ -343,4 +346,139 @@ void SaplingGrowthParameters::setupReinekeLookup(const Species* species)
     LAI4m = leaf_area * N / (cPxSize*cPxSize);
 
 
+}
+
+// -----------------------------------------------------------------------------
+// Cumulative height envelopes and realized dominance index from HDlow / HDhigh
+// -----------------------------------------------------------------------------
+// In iLand (Tree::grow_diameter() / Tree::relative_height_growth()), each annual
+// diameter increment dD [cm] updates tree height h [m] according to:
+//     dh = (dD / 100) * [(1 - L) * HDhigh(D) + L * HDlow(D)]
+// starting at sapling recruitment (D0, h0) with h0 = cSapHeight = 4.0 m and
+// D0 = 100 * h0 / sapHDSapling [cm].
+//
+// Integrating from D0 to D yields the cumulative height envelopes for a tree
+// that grew its entire life in full shade (L = 0) vs. full sun (L = 1):
+//     hHigh(D) = h0 + (1/100) * integral_{D0}^{D} HDhigh(u) du
+//     hLow(D)  = h0 + (1/100) * integral_{D0}^{D} HDlow(u) du
+// computed via 1 cm trapezoidal integration over 0..200 cm with linear tail
+// extrapolation above 200 cm.
+//
+// Because the integral is linear in L(u), inverting for any real tree (D, h)
+// recovers a realized, species-normalized, growth-integrated dominance index
+// weighted by radial growth and the plasticity width w(u) = HDhigh(u) - HDlow(u):
+//     dominance = clamp((hHigh(D) - h) / (hHigh(D) - hLow(D)), 0, 1)
+//         ~ 1 for open-grown / free-growing life history
+//         ~ 0 for dense / heavily competed life history
+//
+// Near D0 where hHigh(D) - hLow(D) -> 0, the value is blended smoothly with
+// instantaneous LRI over the first 5 cm of DBH growth:
+//     w = clamp((D - D0) / 5.0, 0, 1).
+// -----------------------------------------------------------------------------
+void Species::setupHeightEnvelope()
+{
+    HeightEnvelope &env = mHeightEnvelope;
+    env = HeightEnvelope{};
+
+    const float hdSap = std::max(mSaplingGrowthParams.hdSapling, 10.0f);
+    const float h0 = static_cast<float>(cSapHeight);
+    const float d0 = 100.0f * h0 / hdSap;
+    env.d0Cm = d0;
+
+    auto evalHd = [this](double d, double &lo, double &hi) {
+        hdRange(d, lo, hi);
+        lo = std::max(0.0, lo);
+        hi = std::max(lo, hi);
+    };
+
+    const int dFirst = std::clamp(static_cast<int>(std::floor(d0)) + 1, 1, HeightEnvelope::kMaxDbhCm);
+    for (int d = 0; d < dFirst; ++d) {
+        const float hSap = 0.01f * static_cast<float>(d) * hdSap;
+        env.hLow[static_cast<size_t>(d)] = hSap;
+        env.hHigh[static_cast<size_t>(d)] = hSap;
+    }
+
+    if (d0 >= static_cast<float>(HeightEnvelope::kMaxDbhCm)) {
+        const float hMax = 0.01f * static_cast<float>(HeightEnvelope::kMaxDbhCm) * hdSap;
+        env.hLow[HeightEnvelope::kMaxDbhCm] = hMax;
+        env.hHigh[HeightEnvelope::kMaxDbhCm] = hMax;
+        double loTail = 0.0, hiTail = 0.0;
+        evalHd(static_cast<double>(HeightEnvelope::kMaxDbhCm), loTail, hiTail);
+        env.hdLowTail = static_cast<float>(loTail);
+        env.hdHighTail = static_cast<float>(hiTail);
+        env.valid = true;
+        return;
+    }
+
+    // Integrate the partial recruitment interval [d0, dFirst] trapezoidally from h0 = cSapHeight.
+    double lo0 = 0.0, hi0 = 0.0;
+    double prevLo = 0.0, prevHi = 0.0;
+    evalHd(static_cast<double>(d0), lo0, hi0);
+    evalHd(static_cast<double>(dFirst), prevLo, prevHi);
+    const double step0 = std::max(0.0, static_cast<double>(dFirst) - static_cast<double>(d0));
+    env.hLow[static_cast<size_t>(dFirst)] =
+        static_cast<float>(static_cast<double>(h0) + 0.005 * (lo0 + prevLo) * step0);
+    env.hHigh[static_cast<size_t>(dFirst)] =
+        static_cast<float>(static_cast<double>(h0) + 0.005 * (hi0 + prevHi) * step0);
+
+    for (int d = dFirst + 1; d <= HeightEnvelope::kMaxDbhCm; ++d) {
+        double lo = 0.0, hi = 0.0;
+        evalHd(static_cast<double>(d), lo, hi);
+        env.hLow[static_cast<size_t>(d)] =
+            static_cast<float>(static_cast<double>(env.hLow[static_cast<size_t>(d - 1)]) + 0.005 * (prevLo + lo));
+        env.hHigh[static_cast<size_t>(d)] =
+            static_cast<float>(static_cast<double>(env.hHigh[static_cast<size_t>(d - 1)]) + 0.005 * (prevHi + hi));
+        prevLo = lo;
+        prevHi = hi;
+    }
+
+    env.hdLowTail = static_cast<float>(prevLo);
+    env.hdHighTail = static_cast<float>(prevHi);
+    env.valid = true;
+}
+
+void Species::heightEnvelope(double dbh, double &rHLow, double &rHHigh) const
+{
+    const HeightEnvelope &env = mHeightEnvelope;
+    if (!env.valid || !std::isfinite(dbh)) {
+        rHLow = 0.0;
+        rHHigh = 0.0;
+        return;
+    }
+
+    const double d = std::max(dbh, 0.0);
+    if (d >= static_cast<double>(HeightEnvelope::kMaxDbhCm)) {
+        const double extra = d - static_cast<double>(HeightEnvelope::kMaxDbhCm);
+        rHLow  = static_cast<double>(env.hLow[HeightEnvelope::kMaxDbhCm])  + 0.01 * static_cast<double>(env.hdLowTail)  * extra;
+        rHHigh = static_cast<double>(env.hHigh[HeightEnvelope::kMaxDbhCm]) + 0.01 * static_cast<double>(env.hdHighTail) * extra;
+    } else {
+        const int i0 = static_cast<int>(d);
+        const double f = d - static_cast<double>(i0);
+        const double lo0 = static_cast<double>(env.hLow[static_cast<size_t>(i0)]);
+        const double lo1 = static_cast<double>(env.hLow[static_cast<size_t>(i0 + 1)]);
+        const double hi0 = static_cast<double>(env.hHigh[static_cast<size_t>(i0)]);
+        const double hi1 = static_cast<double>(env.hHigh[static_cast<size_t>(i0 + 1)]);
+        rHLow  = lo0 + (lo1 - lo0) * f;
+        rHHigh = hi0 + (hi1 - hi0) * f;
+    }
+}
+
+float Species::dominance(float dbh, float height, float currentLri) const
+{
+    const float lriClamped = std::clamp(currentLri, 0.0f, 1.0f);
+    if (!mHeightEnvelope.valid || !std::isfinite(dbh) || !std::isfinite(height)) {
+        return lriClamped;
+    }
+
+    const float d = std::max(dbh, 0.0f);
+    double hLowD = 0.0, hHighD = 0.0;
+    heightEnvelope(static_cast<double>(d), hLowD, hHighD);
+    const float span = static_cast<float>(hHighD - hLowD);
+    const float recruitWeight = std::clamp((d - mHeightEnvelope.d0Cm) / 5.0f, 0.0f, 1.0f);
+    if (span <= 0.05f || recruitWeight <= 0.0f) {
+        return lriClamped;
+    }
+
+    const float dEff = std::clamp((static_cast<float>(hHighD) - height) / span, 0.0f, 1.0f);
+    return recruitWeight * dEff + (1.0f - recruitWeight) * lriClamped;
 }

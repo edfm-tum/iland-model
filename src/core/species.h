@@ -23,6 +23,8 @@
 #include <QColor>
 #endif
 
+#include <array>
+
 #include "expression.h"
 #include "globalsettings.h"
 #include "speciesset.h"
@@ -126,6 +128,10 @@ public:
 
     // hd-values
     void hdRange(const double dbh, double &rMinHD, double &rMaxHD) const;
+    /// cumulative height bounds [m] at `dbh` [cm] obtained by integrating HDlow (open-grown) and HDhigh (closed-canopy)
+    void heightEnvelope(double dbh, double &rHLow, double &rHHigh) const;
+    /// realized dominance index (0..1; 1 = open-grown / free-growing life history, 0 = dense / heavily competed)
+    float dominance(float dbh, float height, float currentLri) const;
     // growth
     double volumeFactor() const { return mVolumeFactor; } ///< factor for volume calculation: V = factor * D^2*H (incorporates density and the form of the bole)
     double density() const { return mWoodDensity; } ///< density of stem wood [kg/m3]
@@ -195,6 +201,18 @@ private:
     // height-diameter-relationships
     Expression mHDlow; ///< minimum HD-relation as f(d) (open grown tree)
     Expression mHDhigh; ///< maximum HD-relation as f(d)
+    struct HeightEnvelope {
+        static constexpr int   kMaxDbhCm       = 200;
+        static constexpr float kRecruitHeightM = 4.0f;
+        bool  valid      = false;
+        float d0Cm       = 5.0f;   // Recruitment DBH at h0 = 4 m: 100 * 4.0 / sapHDSapling
+        float hdLowTail  = 40.0f;  // HDlow(kMaxDbhCm) for linear extrapolation above 200 cm
+        float hdHighTail = 80.0f;  // HDhigh(kMaxDbhCm) for linear extrapolation above 200 cm
+        std::array<float, kMaxDbhCm + 1> hLow{};  // Cumulative height [m] for pure open-grown (LRI = 1)
+        std::array<float, kMaxDbhCm + 1> hHigh{}; // Cumulative height [m] for pure closed-canopy (LRI = 0)
+    };
+    HeightEnvelope mHeightEnvelope;
+    void setupHeightEnvelope();
     // stem density and taper
     double mWoodDensity; ///< density of the wood [kg/m3]
     double mFormFactor; ///< taper form factor of the stem [-] used for volume / stem-mass calculation calculation

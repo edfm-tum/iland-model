@@ -747,7 +747,8 @@ Forest3DBuildResult Forest3DBridge::buildScene(Model *model,
             const float h = std::max(tree.height(), 0.5f);
             float cr = tree.crownRadius();
             if (!std::isfinite(cr) || cr <= 0.05f) cr = std::max(0.6f, h * 0.14f);
-            const bool openCanopy = (tree.lightResourceIndex() > 0.75f);
+            constexpr float kOpenCanopyDominanceThreshold = 0.65f;
+            const bool openCanopy = (tree.dominance() > kOpenCanopyDominanceThreshold);
             const uint16_t modelId = mapper.selectLivingPrototype(pakSpId, h, cr, openCanopy);
 
             const uint32_t hsh = hashU32(static_cast<uint32_t>(tree.id()) ^ 0x9E3779B9u);
